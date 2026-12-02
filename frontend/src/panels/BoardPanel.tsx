@@ -1,5 +1,6 @@
 import { useOfficeStore } from "../store/officeStore";
 import type { Hypothesis } from "../api/types";
+import { Panel } from "./Panel";
 
 const STATUS_LABEL: Record<Hypothesis["status"], string> = {
   PROPOSED: "proposal",
@@ -17,10 +18,7 @@ export function BoardPanel({ onClose }: { onClose: () => void }) {
   const items = Object.values(hypotheses).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   return (
-    <div className="panel glass" role="dialog" aria-label="hypothesis board">
-      <button type="button" className="panel-close" aria-label="close" onClick={onClose}>
-        ✕
-      </button>
+    <Panel label="hypothesis board" onClose={onClose}>
       <b className="panel-title">Board</b>
       <ul className="panel-list">
         {items.map((h) => (
@@ -35,6 +33,6 @@ export function BoardPanel({ onClose }: { onClose: () => void }) {
         ))}
         {items.length === 0 && <li>no hypotheses yet</li>}
       </ul>
-    </div>
+    </Panel>
   );
 }

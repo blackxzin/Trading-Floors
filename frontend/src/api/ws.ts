@@ -13,10 +13,12 @@ export interface WsHandlers {
 export function connectWs(sessionId: string, afterSeq: number, handlers: WsHandlers): () => void {
   let socket: WebSocket | null = null;
   let lastSeq = afterSeq;
-  let closedByCaller = false;
+  let disposed = false;
   let retryMs = 1000;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   function open() {
+    if (disposed) return; // a pending reconnect can fire after stop(); never open a socket past that
     socket = new WebSocket(`${WS_BASE}?sessionId=${encodeURIComponent(sessionId)}&afterSeq=${lastSeq}`);
     socket.addEventListener("open", () => {
       retryMs = 1000;
@@ -30,7 +32,7 @@ export function connectWs(sessionId: string, afterSeq: number, handlers: WsHandl
         return; // not valid JSON: ignore rather than crash the session
       }
       if (msg.type === "RESYNC_REQUIRED") {
-        closedByCaller = true; // the caller re-fetches /snapshot and opens a fresh connectWs()
+        disposed = true; // the caller re-fetches /snapshot and opens a fresh connectWs()
         socket?.close();
         handlers.onResyncRequired();
         return;
@@ -41,19 +43,26 @@ export function connectWs(sessionId: string, afterSeq: number, handlers: WsHandl
       }
       handlers.onEvent(msg);
     });
-    const onDrop = () => {
+    // Only "close": the WebSocket spec always fires close after error (if any), so listening to
+    // both double-scheduled a reconnect timer on every real failure (Cyber, Phase 1 review).
+    socket.addEventListener("close", () => {
       handlers.onStatusChange(false);
-      if (closedByCaller) return;
-      setTimeout(open, retryMs);
+      if (disposed || retryTimer) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        open();
+      }, retryMs);
       retryMs = Math.min(retryMs * 2, 15000);
-    };
-    socket.addEventListener("close", onDrop);
-    socket.addEventListener("error", onDrop);
+    });
   }
 
   open();
   return () => {
-    closedByCaller = true;
+    disposed = true;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     socket?.close();
   };
 }

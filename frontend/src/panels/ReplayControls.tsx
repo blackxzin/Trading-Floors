@@ -22,7 +22,7 @@ export function ReplayControls() {
 
   return (
     <div className="replay-controls glass" role="group" aria-label="replay controls">
-      <span className="replay-status">
+      <span className="replay-status" aria-live="polite">
         {replay ? `${replay.status.toLowerCase()} · ${new Date(replay.simTime).toLocaleString()} · ${replay.speed}x` : "—"}
       </span>
       <button type="button" disabled={!connected} onClick={() => run(api.replayPlay)}>
@@ -48,7 +48,11 @@ export function ReplayControls() {
           ))}
         </select>
       </label>
-      {error && <span className="panel-error">{error}</span>}
+      {error && (
+        <span className="panel-error" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

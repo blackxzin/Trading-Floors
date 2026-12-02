@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api/client";
 import type { News } from "../api/types";
 import { SafeLink } from "./SafeLink";
+import { Panel } from "./Panel";
 
 const FEED_LABEL: Record<News["feed"], string> = { LIVE: "live", DELAYED: "delayed", REPLAY: "replay" };
 
@@ -19,12 +20,13 @@ export function TvPanel({ onClose }: { onClose: () => void }) {
   }, []);
 
   return (
-    <div className="panel glass" role="dialog" aria-label="TV: news history" aria-busy={!items && !error}>
-      <button type="button" className="panel-close" aria-label="close" onClick={onClose}>
-        ✕
-      </button>
+    <Panel label="TV: news history" busy={!items && !error} onClose={onClose}>
       <b className="panel-title">Headlines</b>
-      {error && <p className="panel-error">{error}</p>}
+      {error && (
+        <p className="panel-error" role="alert">
+          {error}
+        </p>
+      )}
       {!items && !error && <p>loading…</p>}
       <ul className="panel-list">
         {items?.map((n) => (
@@ -38,6 +40,6 @@ export function TvPanel({ onClose }: { onClose: () => void }) {
         ))}
         {items?.length === 0 && <li>no headlines yet</li>}
       </ul>
-    </div>
+    </Panel>
   );
 }

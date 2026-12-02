@@ -1,0 +1,131 @@
+import type {
+  Account,
+  Agent,
+  Budget,
+  BrokerStatus,
+  Desk,
+  Hypothesis,
+  Message,
+  News,
+  Replay,
+  Snapshot,
+  WsEnvelope,
+} from "../api/types";
+
+export interface OfficeData {
+  sessionId: string | null;
+  replay: Replay | null;
+  globalPause: { paused: boolean; reason?: string } | null;
+  account: Account | null;
+  brokers: BrokerStatus[];
+  desks: Desk[];
+  agents: Record<string, Agent>;
+  budgets: Record<string, Budget>;
+  hypotheses: Record<string, Hypothesis>;
+  news: News[];
+  messages: Message[];
+}
+
+export const MAX_FEED = 50; // matches the snapshot's own "últimas 50" for news/messages (section 5)
+
+export function emptyOfficeData(): OfficeData {
+  return {
+    sessionId: null,
+    replay: null,
+    globalPause: null,
+    account: null,
+    brokers: [],
+    desks: [],
+    agents: {},
+    budgets: {},
+    hypotheses: {},
+    news: [],
+    messages: [],
+  };
+}
+
+export function applySnapshot(snap: Snapshot): OfficeData {
+  return {
+    sessionId: snap.sessionId,
+    replay: snap.replay,
+    globalPause: { paused: snap.globalPause },
+    account: snap.account,
+    brokers: snap.brokers,
+    desks: snap.desks,
+    agents: byId(snap.agents, (a) => a.agentId),
+    budgets: byId(snap.budgets, (b) => b.agentId),
+    hypotheses: byId(snap.hypotheses, (h) => h.hypothesisId),
+    news: snap.news.slice(0, MAX_FEED),
+    messages: snap.messages.slice(0, MAX_FEED),
+  };
+}
+
+function byId<T>(items: T[], key: (item: T) => string): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const item of items) out[key(item)] = item;
+  return out;
+}
+
+// Section 3: switches on known event types only; an unknown type falls through and is ignored,
+// per section 1's "o front deve ignorar tipos de evento e campos desconhecidos". Pure: returns a
+// new OfficeData, never mutates `state`, so the same event applied twice (at-least-once delivery,
+// or a duplicated promotion/rookie) never duplicates an agent — agents/budgets/hypotheses are
+// keyed maps, so a repeat just overwrites the same key.
+export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
+  const data = evt.data ?? {};
+  switch (evt.type) {
+    case "SESSION_CHANGED":
+    case "CLOCK_TICK":
+      return data.replay ? { ...state, replay: data.replay as Replay } : state;
+    case "NEWS_RECEIVED":
+      return data.news ? { ...state, news: [data.news as News, ...state.news].slice(0, MAX_FEED) } : state;
+    case "MESSAGE_POSTED":
+      return data.message
+        ? { ...state, messages: [data.message as Message, ...state.messages].slice(0, MAX_FEED) }
+        : state;
+    case "HYPOTHESIS_CREATED":
+    case "HYPOTHESIS_UPDATED": {
+      if (!data.hypothesis) return state;
+      const h = data.hypothesis as Hypothesis;
+      return { ...state, hypotheses: { ...state.hypotheses, [h.hypothesisId]: h } };
+    }
+    case "PORTFOLIO_CHANGED":
+      return data.account ? { ...state, account: data.account as Account } : state;
+    case "BUDGET_CHANGED": {
+      if (!data.budget) return state;
+      const b = data.budget as Budget;
+      return { ...state, budgets: { ...state.budgets, [b.agentId]: b } };
+    }
+    case "AGENT_STATE_CHANGED":
+      return patchAgent(state, evt.agentId, { state: data.to as Agent["state"] });
+    case "AGENT_ACTIVITY_CHANGED":
+      return patchAgent(state, evt.agentId, { activity: data.activity as Agent["activity"] });
+    case "AGENT_PROMOTED":
+    case "AGENT_DEMOTED": {
+      const toFloor = data.toFloor as Agent["floor"] | undefined;
+      const toDeskId = (data.toDeskId ?? data.fromDeskId) as string | undefined;
+      return patchAgent(state, evt.agentId, { floor: toFloor, deskId: toDeskId });
+    }
+    case "ROOKIE_JOINED": {
+      if (!data.agent) return state;
+      const a = data.agent as Agent;
+      return { ...state, agents: { ...state.agents, [a.agentId]: a } };
+    }
+    case "BROKER_STATUS_CHANGED": {
+      if (!data.broker) return state;
+      const b = data.broker as BrokerStatus;
+      return { ...state, brokers: [...state.brokers.filter((x) => x.broker !== b.broker), b] };
+    }
+    case "GLOBAL_PAUSE_CHANGED":
+      return { ...state, globalPause: { paused: data.paused as boolean, reason: data.reason as string | undefined } };
+    default:
+      return state; // RESYNC_REQUIRED is handled in ws.ts before reaching here
+  }
+}
+
+function patchAgent(state: OfficeData, agentId: string | null | undefined, patch: Partial<Agent>): OfficeData {
+  if (!agentId) return state;
+  const current = state.agents[agentId];
+  if (!current) return state;
+  return { ...state, agents: { ...state.agents, [agentId]: { ...current, ...patch } } };
+}

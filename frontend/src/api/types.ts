@@ -173,9 +173,9 @@ export interface Snapshot {
   sessionId: string;
   lastSeq: number;
   replay: Replay;
-  // Contract section 5 says `{paused, reason?}`; the running backend (commit cddd0dd) actually
-  // sends a bare boolean here — reported to Dev beck end, normalized defensively either way.
-  globalPause: boolean | { paused: boolean; reason?: string };
+  // Section 5 only names the field, not its shape; the backend sends a bare boolean. Normalized
+  // to {paused, reason?} in the store, matching the GLOBAL_PAUSE_CHANGED event's shape (section 3).
+  globalPause: boolean;
   account: Account;
   brokers: BrokerStatus[];
   desks: Desk[];
@@ -195,9 +195,7 @@ export interface AgentDetail {
   stateHistory: { from: AgentState; to: AgentState; reasonCode: string; reason: string; time: string }[];
   criteria: Criterion[];
   orders: Order[];
-  // Contract says `{reason, time} | null`; the running backend (commit cddd0dd) sends a bare
-  // string or null — reported to Dev beck end, handled leniently either way (PcPanel.tsx).
-  lastDecision: string | { reason: string; time: string } | null;
+  lastDecision: string | null;
   tests: TestRun[];
 }
 

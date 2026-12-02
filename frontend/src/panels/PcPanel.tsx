@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api/client";
 import type { AgentDetail } from "../api/types";
+import { Panel } from "./Panel";
 
-function lastDecisionText(d: AgentDetail["lastDecision"]): string {
-  if (!d) return "none yet";
-  return typeof d === "string" ? d : d.reason;
+export function lastDecisionText(d: AgentDetail["lastDecision"]): string {
+  return d || "none yet";
 }
 
 // Clicking an agent's monitor: asset, session P&L, state and last-decision reason at minimum
@@ -29,11 +29,12 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
   }, [agentId]);
 
   return (
-    <div className="panel glass" role="dialog" aria-label="agent PC" aria-busy={!detail && !error}>
-      <button type="button" className="panel-close" aria-label="close" onClick={onClose}>
-        ✕
-      </button>
-      {error && <p className="panel-error">{error}</p>}
+    <Panel label="agent PC" busy={!detail && !error} onClose={onClose}>
+      {error && (
+        <p className="panel-error" role="alert">
+          {error}
+        </p>
+      )}
       {!detail && !error && <p>loading…</p>}
       {detail && (
         <>
@@ -75,6 +76,6 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
           </section>
         </>
       )}
-    </div>
+    </Panel>
   );
 }
