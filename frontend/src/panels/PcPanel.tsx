@@ -31,11 +31,15 @@ export function totalFees(fills: NormalizedFill[]): number {
   return fills.reduce((sum, f) => sum + Number(f.fee || 0), 0);
 }
 
+function isRookie(agent: AgentDetail["agent"]): boolean {
+  return agent.agentId.toLowerCase().includes("rookie") || /rookie|novato/i.test(agent.personality);
+}
+
 // Clicking an agent's monitor: asset, session P&L, state and last-decision reason at minimum
 // (Boss's Phase 1 ask), plus budget/goals/criteria/orders/chart data the contract already exposes
 // in one GET /agents/{id} (section 5). All backend text rendered with textContent-equivalent JSX,
 // never dangerouslySetInnerHTML.
-export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onOpenNote?: (noteRef: string, title: string) => void; onClose: () => void }) {
   const [detail, setDetail] = useState<AgentDetail | null>(null);
   const [chart, setChart] = useState<AgentChart | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +94,11 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
             <small>last decision: </small>
             {lastDecisionText(detail.lastDecision)}
           </p>
+          {detail.agent.noteRef && onOpenNote && (
+            <button type="button" className="panel-link-button" onClick={() => onOpenNote(detail.agent.noteRef, isRookie(detail.agent) ? "Rookie research" : "Vault note")}>
+              {isRookie(detail.agent) ? "open rookie research" : "open vault note"}
+            </button>
+          )}
           <section>
             <b>budget</b>
             <p>
@@ -98,12 +107,24 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
           </section>
           <section>
             <b>promotion criteria</b>
-            <ul>
+            <ul aria-label="promotion criteria checklist">
               {detail.criteria.map((c) => (
                 <li key={c.code}>
-                  {c.met ? "✓" : "—"} {c.label}: {c.current} / {c.required}
+                  <strong>{c.met ? "met" : "pending"}</strong> · {c.label}: {c.current} / {c.required}
                 </li>
               ))}
+            </ul>
+          </section>
+          <section>
+            <b>state history</b>
+            <ul>
+              {detail.stateHistory.slice(-10).reverse().map((entry, index) => (
+                <li key={`${entry.time}-${index}`}>
+                  {entry.from.toLowerCase()} → {entry.to.toLowerCase()} · {entry.reasonCode}: {entry.reason}
+                  {entry.causeEventId && <small> · event {entry.causeEventId}</small>}
+                </li>
+              ))}
+              {detail.stateHistory.length === 0 && <li>no state changes yet</li>}
             </ul>
           </section>
           <section>

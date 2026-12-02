@@ -19,6 +19,7 @@ export function Rooftop({
   onOpenCall?: (callId?: string) => void;
 }) {
   const water = useRef<THREE.Mesh>(null);
+  const ripples = useRef<THREE.Mesh[]>([]);
   const headline = useOfficeStore((s) => s.news[0]?.headline);
   const calls = useOfficeStore((s) => s.calls);
   const activeLoungeCallId = Object.values(calls).find((c) => c.fromPhone === "LOUNGE" && c.endedAt == null)?.callId;
@@ -29,6 +30,13 @@ export function Rooftop({
     water.current.position.y = Math.sin(t * 0.8) * 0.015;
     const mat = water.current.material as THREE.MeshStandardMaterial;
     mat.emissiveIntensity = 0.18 + Math.sin(t * 1.3) * 0.05;
+    ripples.current.forEach((ripple, index) => {
+      if (!ripple) return;
+      const phase = (t * 0.28 + index / 3) % 1;
+      ripple.scale.set(0.8 + phase * 0.7, 0.8 + phase * 0.35, 1);
+      ripple.position.y = water.current!.position.y + 0.245 + index * 0.001;
+      (ripple.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - phase);
+    });
   });
 
   const lights = Array.from({ length: 10 }, (_, i) => {
@@ -58,6 +66,17 @@ export function Rooftop({
         <boxGeometry args={[3.0, 0.02, 1.9]} />
         <meshStandardMaterial color="#5fd0e8" emissive="#5fd0e8" emissiveIntensity={0.2} transparent opacity={0.75} />
       </mesh>
+      {[0, 1, 2].map((index) => (
+        <mesh
+          key={`ripple-${index}`}
+          ref={(mesh) => { if (mesh) ripples.current[index] = mesh; }}
+          position={[-0.6 + (index - 1) * 0.56, 0.47, (index % 2 ? 0.25 : -0.22)]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
+          <torusGeometry args={[0.24, 0.012, 4, 24]} />
+          <meshBasicMaterial color="#b8f4ff" transparent opacity={0.35} depthWrite={false} />
+        </mesh>
+      ))}
 
       {/* string lights on posts around the terrace */}
       {lights.map((p, i) => (

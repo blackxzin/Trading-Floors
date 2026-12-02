@@ -94,6 +94,34 @@ describe("PcPanel", () => {
     expect(screen.getByText(/\b0\.00\b/)).toBeInTheDocument(); // session P&L; "50.00" (the budget limit) must not match
     expect(screen.getByText(/normal/)).toBeInTheDocument();
     expect(screen.getByText(/approved test and uptrend/)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "promotion criteria checklist" })).toHaveTextContent("pending · trades: 0 / 3");
+  });
+
+  it("opens an agent's vault note from the PC panel", async () => {
+    const onOpenNote = vi.fn();
+    vi.mocked(api.agent).mockResolvedValue(detail());
+    render(<PcPanel agentId="agt_crypto" onOpenNote={onOpenNote} onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "open vault note" }));
+    expect(onOpenNote).toHaveBeenCalledWith("n", "Vault note");
+  });
+
+  it("labels a rookie's note as research", async () => {
+    const onOpenNote = vi.fn();
+    const rookie = { ...detail().agent, agentId: "agt_rookie_1", personality: "novato" };
+    vi.mocked(api.agent).mockResolvedValue(detail({ agent: rookie }));
+    render(<PcPanel agentId="agt_rookie_1" onOpenNote={onOpenNote} onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "open rookie research" }));
+    expect(onOpenNote).toHaveBeenCalledWith("n", "Rookie research");
+  });
+
+  it("shows traceable state changes and their causing event", async () => {
+    vi.mocked(api.agent).mockResolvedValue(detail({ stateHistory: [{
+      time: "2026-01-05T13:00:00Z", from: "NORMAL", to: "CAUTIOUS", reasonCode: "ROUND_LOSS",
+      reason: "round loss reached threshold", causeEventId: "evt_budget_1",
+    }] }));
+    render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
+    await screen.findByText(/normal → cautious · ROUND_LOSS/);
+    expect(screen.getByText(/evt_budget_1/)).toBeInTheDocument();
   });
 
   it("loads and shows the chart's execution cost (fills/fees) when the agent has a symbol (QA gap)", async () => {
