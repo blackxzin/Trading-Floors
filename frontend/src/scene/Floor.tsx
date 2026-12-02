@@ -4,10 +4,10 @@ import { deskLocalPosition, ELEVATOR_LOCAL, BOARD_LOCAL } from "./layout";
 import type { Agent, Desk as DeskT } from "../api/types";
 
 const LEVEL_STYLE: Record<string, { floor: string; trim: string; glow: string }> = {
-  Laboratório: { floor: "#a18f74", trim: "#b79054", glow: "#ffd28a" },
-  "Mesa simulada": { floor: "#a49478", trim: "#b79054", glow: "#e7bd73" },
-  "Mesa Exness Demo": { floor: "#a08c70", trim: "#b79054", glow: "#ffd28a" },
-  "Mesa sênior": { floor: "#9e8974", trim: "#b79054", glow: "#f1bf86" },
+  Laboratório: { floor: "#89765e", trim: "#b79054", glow: "#ffd28a" },
+  "Mesa simulada": { floor: "#8c795f", trim: "#b79054", glow: "#e7bd73" },
+  "Mesa Exness Demo": { floor: "#87735c", trim: "#b79054", glow: "#ffd28a" },
+  "Mesa sênior": { floor: "#89735d", trim: "#b79054", glow: "#f1bf86" },
 };
 
 const MARKET_BOARDS = [
@@ -43,6 +43,16 @@ export function Floor({
         <meshStandardMaterial color={style.floor} roughness={0.9} />
       </mesh>
       <pointLight position={[0, 2.8, 0]} color={style.glow} intensity={1.45} distance={14} decay={1.7} />
+      <mesh position={[0, 3.72, 0]}>
+        <boxGeometry args={[7.8, 0.045, 0.16]} />
+        <meshStandardMaterial color="#ffe0a2" emissive="#ffbf69" emissiveIntensity={0.6} />
+      </mesh>
+      {[-3.7, 3.7].map((x) => (
+        <mesh key={x} position={[x, 3.72, 0]}>
+          <boxGeometry args={[0.12, 0.045, 5.4]} />
+          <meshStandardMaterial color="#ffe0a2" emissive="#ffbf69" emissiveIntensity={0.48} />
+        </mesh>
+      ))}
 
       {[-4.72, 4.72].flatMap((x) => [-3.72, 3.72].map((z) => (
         <group key={`${x}:${z}`} position={[x, 1.35, z]}>

@@ -231,6 +231,9 @@ export function AgentAvatar({
 
   useFrame((_frame, delta) => {
     if (!group.current) return;
+    // Keep promotion and rookie routes visible after a slow frame; large deltas must not turn
+    // several seconds of travel into one jump when WebGL is briefly busy.
+    const frameDelta = Math.min(delta, 1 / 30);
     const [tx, tyFloor, tz] = agentTargetPosition(agent, desksByFloor);
     const resting = agent.activity === "RESTING";
     const working = agent.activity === "WORKING";
@@ -257,16 +260,16 @@ export function AgentAvatar({
 
     const waypoint = route.current[0];
     if (waypoint) {
-      group.current.position.lerp(waypoint, Math.min(1, MOVE_SPEED * delta));
+      group.current.position.lerp(waypoint, Math.min(1, MOVE_SPEED * frameDelta));
       if (group.current.position.distanceTo(waypoint) < 0.08) route.current.shift();
     } else {
       target.current.set(tx, ty, tz);
-      group.current.position.lerp(target.current, Math.min(1, MOVE_SPEED * delta));
+      group.current.position.lerp(target.current, Math.min(1, MOVE_SPEED * frameDelta));
     }
     const heading = 0; // Robot front faces -Z: both the rear-wall board and desk monitors sit there.
-    group.current.rotation.y = THREE.MathUtils.damp(group.current.rotation.y, heading, 6, delta);
-    if (resting) group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0.08, 6, delta);
-    else group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0, 6, delta);
+    group.current.rotation.y = THREE.MathUtils.damp(group.current.rotation.y, heading, 6, frameDelta);
+    if (resting) group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0.08, 6, frameDelta);
+    else group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0, 6, frameDelta);
   });
 
   return (

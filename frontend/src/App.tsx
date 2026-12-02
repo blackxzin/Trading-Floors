@@ -41,6 +41,8 @@ export default function App() {
             onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })}
             onOpenTv={() => setPanel({ kind: "tv" })}
             onOpenBoard={() => setPanel({ kind: "board" })}
+            floorIndex={floorIndex}
+            onSelectFloor={(index) => { setFloorIndex(index); setMode("orbit"); }}
           />
           <CameraRig mode={mode} floorIndex={floorIndex} followAgentId={followAgentId} />
         </Canvas>
@@ -55,8 +57,6 @@ export default function App() {
         <CameraDock
           mode={mode}
           setMode={setMode}
-          floorIndex={floorIndex}
-          setFloorIndex={setFloorIndex}
           followAgentId={followAgentId}
           setFollowAgentId={setFollowAgentId}
         />

@@ -31,8 +31,11 @@ export function CameraRig({
 
   useEffect(() => {
     if (mode !== "orbit") return;
-    const y = floorIndex < 0 ? 8 : floorIndex * FLOOR_HEIGHT + 1.25;
-    if (floorIndex < 0) camera.position.set(13, 9, 22);
+    // Floor rail order: lobby, four trading floors, rooftop. The lobby and roof are
+    // presentation levels, not backend FloorIds.
+    const levelY = floorIndex === 0 ? -FLOOR_HEIGHT : floorIndex === 5 ? FLOOR_HEIGHT * 4 : (floorIndex - 1) * FLOOR_HEIGHT;
+    const y = floorIndex < 0 ? 8 : levelY + 1.25;
+    if (floorIndex < 0) camera.position.set(20, 5.8, 34);
     else camera.position.set(7, y + 3.5, 10);
     orbitRef.current?.target.set(0, y, 0);
     orbitRef.current?.update();
