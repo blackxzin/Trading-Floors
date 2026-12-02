@@ -77,9 +77,11 @@ Executar cada caso com fixture/relógio fixos, banco e vault isolados. Comparar 
 
 ### Gate MT5 demo para execução noturna (prioridade da fase 3)
 
-Executar primeiro com ponte MT5 **falsa**, banco e vault isolados, sem credenciais. Depois repetir os casos
-aplicáveis na conta Exness **DEMO** somente após Boss confirmar terminal pronto e Cyber aprovar ponte,
-guarda demo e reconciliação. Registrar ambiente, versão, início/fim, configuração de limites (sem segredos),
+Executar agora **somente** com simulador ou ponte MT5 **falsa**, banco e vault isolados, sem credenciais.
+Não conectar a conta Exness demo, iniciar runner noturno com corretora nem enviar ordem externa até todas as fases
+estarem concluídas, testadas e o Boss dar GO explícito. Depois repetir os casos aplicáveis na conta Exness **DEMO**,
+com parecer positivo do Cyber sobre ponte, guarda demo e reconciliação. Registrar ambiente, versão, início/fim,
+configuração de limites (sem segredos),
 `clientOrderId`, eventos, posições, negócios e resultado. Um teste com ponte falsa não valida a conta demo real.
 Não usar conta real nem tentar ordem para verificar a recusa: simular `REAL`/`CONTEST` na ponte falsa.
 
@@ -96,7 +98,7 @@ Não usar conta real nem tentar ordem para verificar a recusa: simular `REAL`/`C
 | M309 | Simular crash de ponte, backend e frontend sob `run-overnight.sh`; reiniciar o processo supervisor. | Serviços voltam, logs continuam em `logs/` sem credenciais, reconciliação vem antes da retomada; estado incerto fica pausado. Não há processos ou ordens duplicados. |
 | M310 | Inspecionar conta em modo hedging e netting; dois agentes tentam mesmo símbolo. | Hedging atribui por `clientOrderId`/magic; netting sem atribuição segura recusa o segundo agente. Posição e negócio reconciliam com P&L individual/global. |
 | M311 | Manter ponte falsa em execução por uma noite ou janela equivalente documentada; injetar falhas de rede e restart; consultar saúde, eventos e conta periodicamente. | Sem ordem duplicada, exposição acima do teto, progresso silenciosamente parado, divergência de posição/P&L ou segredo em log. Toda falha tem estado visível; se reconciliação não fechar, execução segue pausada. Registrar contagem de ordens, recusas, reinícios e tempo em estado incerto. |
-| M312 | Após aprovação, repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
+| M312 | **Adiado até GO do Boss**, após todas as fases concluídas e testadas: repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
 
 **Bloqueio do gate noturno:** qualquer falha em M301–M310, ou Cyber sem parecer positivo, mantém `LIVE`
 pausado. M311 com ponte falsa precisa passar antes de M312. No soak demo, pausa imediata diante de conta não demo,
