@@ -1,0 +1,15 @@
+# Assets
+
+No third-party 3D models, textures, fonts or audio are used anywhere in `frontend/`. Every object
+in the 3D scene (desks, PCs, characters, the elevator, the rooftop lounge, the tower exterior
+shell, the skyline silhouette) is built from Three.js/React Three Fiber primitives (box, cylinder,
+sphere, cone, dodecahedron, plane geometries with standard/physical materials), procedurally
+generated and styled in code.
+
+`@react-three/drei`'s `<Stars>` and `<Text>` components are code (npm packages, MIT-licensed, part
+of the project's existing dependencies — see `frontend/package.json`), not downloaded art assets:
+`<Stars>` generates its starfield geometry at runtime, and `<Text>` renders using a system/default
+font via `troika-three-text`, not a bundled font file.
+
+If a CC0 asset (model, texture, font, sound) is ever added, list it here with its source URL and
+license before use.
