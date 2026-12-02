@@ -4,7 +4,9 @@ import * as THREE from "three";
 
 // Mood only, nothing copied: twilight sky + distant city, per Boss's art direction (no
 // logos/names/layout from any reference). Everything here is procedural geometry/vertex-color —
-// no texture or HDRI asset is used (see docs/ASSETS.md). Stars is drei's built-in starfield.
+// no texture or HDRI asset is used (see docs/ASSETS.md). Stars is drei's built-in starfield. Scene
+// fog (added in App.tsx's Canvas) fades the ground/skyline into the sky's horizon band instead of
+// showing a hard plane edge.
 const GLOW = new THREE.Color("#ff9a66");
 const MID = new THREE.Color("#3c4a7d");
 const TOP = new THREE.Color("#05060d");
@@ -51,21 +53,28 @@ function Hills() {
   );
 }
 
-function generateSkyline(): { x: number; z: number; w: number; h: number }[] {
-  const out: { x: number; z: number; w: number; h: number }[] = [];
+type Building = { x: number; z: number; w: number; h: number; d: number; setback: boolean; roofLight: boolean };
+
+// Varied block shapes (not a uniform wall): random width/depth/height per building, occasional
+// setback tier, occasional roof light, and gaps where a slot is simply skipped so sky shows
+// through the skyline instead of a solid silhouette.
+function generateSkyline(): Building[] {
+  const out: Building[] = [];
   const rings = [
-    { z: -14, spacing: 2.6, count: 18, h: [6, 11] },
-    { z: -22, spacing: 2.8, count: 20, h: [8, 16] },
-    { z: -32, spacing: 3.2, count: 20, h: [7, 14] },
-    { z: -44, spacing: 3.6, count: 18, h: [9, 18] },
+    { z: -14, spacing: 3.1, count: 16, h: [5, 10] },
+    { z: -23, spacing: 3.4, count: 17, h: [7, 15] },
+    { z: -34, spacing: 3.8, count: 17, h: [6, 13] },
+    { z: -47, spacing: 4.2, count: 16, h: [8, 17] },
   ] as const;
   for (const ring of rings) {
     const span = ring.spacing * (ring.count - 1);
     for (let i = 0; i < ring.count; i += 1) {
-      const x = -span / 2 + i * ring.spacing + (Math.random() - 0.5) * 0.6;
+      if (Math.random() < 0.22) continue; // gap: let sky show through the skyline
+      const x = -span / 2 + i * ring.spacing + (Math.random() - 0.5) * 0.9;
       const h = ring.h[0] + Math.random() * (ring.h[1] - ring.h[0]);
-      const w = 1.6 + Math.random() * 1.4;
-      out.push({ x, z: ring.z - Math.random() * 3, w, h });
+      const w = 1.3 + Math.random() * 1.7;
+      const d = 1.0 + Math.random() * 1.5;
+      out.push({ x, z: ring.z - Math.random() * 3, w, h, d, setback: Math.random() < 0.3, roofLight: Math.random() < 0.35 });
     }
   }
   return out;
@@ -101,18 +110,30 @@ function DistantSkyline() {
       {SKYLINE.map((b, i) => (
         <group key={i} position={[b.x, b.h / 2, b.z]}>
           <mesh>
-            <boxGeometry args={[b.w, b.h, b.w]} />
-            <meshStandardMaterial color="#0c1016" emissive="#1a2436" emissiveIntensity={0.25} />
+            <boxGeometry args={[b.w, b.h, b.d]} />
+            <meshStandardMaterial color="#0c1016" emissive="#1a2436" emissiveIntensity={0.22} />
           </mesh>
           <LitWindows w={b.w} h={b.h} />
+          {b.setback && (
+            <mesh position={[0, b.h * 0.42, 0]}>
+              <boxGeometry args={[b.w * 0.6, b.h * 0.3, b.d * 0.6]} />
+              <meshStandardMaterial color="#0c1016" emissive="#1a2436" emissiveIntensity={0.22} />
+            </mesh>
+          )}
+          {b.roofLight && (
+            <mesh position={[0, b.h / 2 + (b.setback ? b.h * 0.3 : 0) + 0.08, 0]}>
+              <sphereGeometry args={[0.07, 6, 5]} />
+              <meshStandardMaterial color="#ff5a4e" emissive="#ff5a4e" emissiveIntensity={1.1} />
+            </mesh>
+          )}
         </group>
       ))}
     </>
   );
 }
 
-// A dense field of warm/white pinpoint city lights out to the horizon, instanced for perf
-// (thousands of individual meshes would tank frame rate; one draw call does not).
+// A dense field of warm/white pinpoint city lights at ground level, instanced for perf (thousands
+// of individual meshes would tank frame rate; one draw call does not).
 function CityLightsField() {
   const { geometry, warm } = useMemo(() => {
     const count = 2600;
@@ -141,7 +162,7 @@ function CityLightsField() {
       const radius = 12 + Math.random() * 70;
       const x = Math.cos(angle) * radius;
       const z = -Math.abs(Math.sin(angle) * radius) - 8;
-      const y = Math.random() * 2.5 - 0.6;
+      const y = 0.05 + Math.random() * 0.1; // flat on the ground, not a mid-air band
       warm.dummy.position.set(x, y, z);
       warm.dummy.scale.setScalar(0.6 + Math.random() * 1.4);
       warm.dummy.updateMatrix();
@@ -152,15 +173,16 @@ function CityLightsField() {
     return mesh;
   }, [geometry, warm]);
 
-  return <primitive object={ref} />;
+  return <primitive object={ref} rotation={[-Math.PI / 2, 0, 0]} />;
 }
 
-// Grounds the distant skyline so it reads as sitting on the city, not floating in the sky.
+// Grounds the distant skyline so it reads as sitting on the city, not floating in the sky; scene
+// fog (App.tsx) fades its far/side edges into the horizon instead of showing a hard plane edge.
 function DistantGround() {
   return (
-    <mesh position={[0, -0.6, -45]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[220, 60]} />
-      <meshBasicMaterial color="#06070d" />
+    <mesh position={[0, -0.05, -45]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[220, 70]} />
+      <meshBasicMaterial color="#0a0d1a" />
     </mesh>
   );
 }

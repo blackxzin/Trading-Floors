@@ -65,6 +65,11 @@ function StreetLamp({ x, z }: { x: number; z: number }) {
         <meshStandardMaterial color="#ffe9b8" emissive="#ffe9b8" emissiveIntensity={1.1} />
       </mesh>
       <pointLight position={[0, 2.85, 0]} intensity={0.6} distance={5} color="#ffd8a0" />
+      {/* Warm light pool on the ground under the lamp. */}
+      <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[1.1, 16]} />
+        <meshBasicMaterial color="#5a4320" transparent opacity={0.35} />
+      </mesh>
     </group>
   );
 }
@@ -73,12 +78,14 @@ export function CityGround({ y = 0 }: { y?: number }) {
   const trees = useMemo(
     () => [
       [-9, 5], [9, 5], [-9, 12], [9, 12], [-10, -2], [10, -2],
+      [-11.5, 8.5], [11.5, 8.5], [-11, 1], [11, 1],
     ] as [number, number][],
     [],
   );
   const bushes = useMemo(
     () => [
       [-5.5, 6.5], [5.5, 6.5], [-3, 6.8], [3, 6.8], [-7, 11], [7, 11],
+      [-9.5, 3.5], [9.5, 3.5], [-6, 11.5], [6, 11.5],
     ] as [number, number][],
     [],
   );
@@ -91,13 +98,18 @@ export function CityGround({ y = 0 }: { y?: number }) {
 
   return (
     <group position={[0, y, 0]}>
-      {/* Sidewalk + street. */}
+      {/* Base ground fill so the street/sidewalk never reads as a floating slab over a void. */}
+      <mesh position={[0, -0.04, 6]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[70, 36]} />
+        <meshStandardMaterial color="#14161c" roughness={1} />
+      </mesh>
+      {/* Sidewalk + street, extended to meet the base fill's edges. */}
       <mesh position={[0, -0.02, 9]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[30, 7]} />
+        <planeGeometry args={[60, 9]} />
         <meshStandardMaterial color="#1c1d20" roughness={1} />
       </mesh>
       <mesh position={[0, -0.01, 6]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[18, 2.4]} />
+        <planeGeometry args={[34, 2.4]} />
         <meshStandardMaterial color="#8d8a84" roughness={0.95} />
       </mesh>
 

@@ -34,6 +34,8 @@ export default function App() {
       <SceneErrorBoundary>
         <Canvas camera={{ position: [13, 9, 22], fov: 45 }}>
           <color attach="background" args={["#05060d"]} />
+          {/* Fades the distant skyline/ground into the sky's horizon band instead of a hard edge. */}
+          <fogExp2 attach="fog" args={["#2b3660", 0.018]} />
           <hemisphereLight args={["#fff0d2", "#473624", 0.7]} />
           <ambientLight intensity={0.5} />
           <directionalLight position={[4, 18, 8]} intensity={0.9} />

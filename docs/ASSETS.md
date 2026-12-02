@@ -13,5 +13,9 @@ of the project's existing dependencies — see `frontend/package.json`), not dow
 `<Stars>` generates its starfield geometry at runtime, and `<Text>` renders using a system/default
 font via `troika-three-text`, not a bundled font file.
 
+Boss's v4 art-direction pass (skyline/cars/trees) considered CC0 packs (e.g. Kenney City/Car Kit,
+Quaternius nature) but kept everything procedural for this round to avoid adding a binary asset
+pipeline mid-pass; revisit if the low-poly primitives aren't good enough after review.
+
 If a CC0 asset (model, texture, font, sound) is ever added, list it here with its source URL and
 license before use.
