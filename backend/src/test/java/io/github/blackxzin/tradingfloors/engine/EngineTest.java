@@ -220,6 +220,22 @@ class EngineTest {
     }
 
     @Test
+    void onlyAnAllowedDemoBrokerWithKnownStateAcceptsOrders() {
+        var demo = io.github.blackxzin.tradingfloors.broker.BrokerAdapter.AccountMode.DEMO;
+        var unknown = io.github.blackxzin.tradingfloors.broker.BrokerAdapter.AccountMode.UNKNOWN;
+        assertTrue(status("EXNESS_DEMO", demo, true).acceptingOrders());
+        assertFalse(status("EXNESS_REAL", demo, true).acceptingOrders());
+        assertFalse(status(null, demo, true).acceptingOrders());
+        assertFalse(status("EXNESS_DEMO", unknown, true).acceptingOrders());
+        assertFalse(status("EXNESS_DEMO", demo, false).acceptingOrders());
+    }
+
+    private static io.github.blackxzin.tradingfloors.broker.BrokerAdapter.Status status(String broker,
+            io.github.blackxzin.tradingfloors.broker.BrokerAdapter.AccountMode mode, boolean certain) {
+        return new io.github.blackxzin.tradingfloors.broker.BrokerAdapter.Status(broker, true, mode, certain, "");
+    }
+
+    @Test
     void profitAndLossMatchesTheFills() {
         Engine e = engine();
         e.step(18);

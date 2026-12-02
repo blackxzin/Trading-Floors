@@ -16,11 +16,16 @@ import java.util.Optional;
  */
 public interface BrokerAdapter {
 
+    /** Only DEMO may trade. Adapters map MT5 CONTEST, a null or unrecognised mode and any error to UNKNOWN. */
     enum AccountMode { DEMO, REAL, UNKNOWN }
+
+    /** The only brokers allowed to receive orders. */
+    java.util.Set<String> ALLOWED_BROKERS = java.util.Set.of("SIMULATOR", "EXNESS_DEMO", "BINANCE_TESTNET");
 
     record Status(String broker, boolean connected, AccountMode accountMode, boolean stateCertain, String message) {
         public boolean acceptingOrders() {
-            return connected && accountMode == AccountMode.DEMO && stateCertain;
+            return broker != null && ALLOWED_BROKERS.contains(broker) && connected
+                    && accountMode == AccountMode.DEMO && stateCertain;
         }
     }
 

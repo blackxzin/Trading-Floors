@@ -1,18 +1,76 @@
+import { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
 import { Office } from "./scene/Office";
+import { SceneErrorBoundary } from "./scene/SceneErrorBoundary";
+import { CameraRig, type CameraMode } from "./camera/CameraRig";
+import { CameraDock } from "./camera/CameraDock";
+import { ReplayControls } from "./panels/ReplayControls";
+import { PcPanel } from "./panels/PcPanel";
+import { TvPanel } from "./panels/TvPanel";
+import { BoardPanel } from "./panels/BoardPanel";
+import { useOfficeStore } from "./store/officeStore";
 
-// Phase 0 scaffold: placeholder 4-floor scene, orbit camera only, no backend calls. First-person,
-// floor-select and follow-agent cameras, plus the accessible HTML panels, land once
-// docs/CONTRATO-EVENTOS.md is approved and Phase 1 wires GET /snapshot + the WS events.
+type Panel = { kind: "pc"; agentId: string } | { kind: "tv" } | { kind: "board" } | null;
+
+// Wires the 3D office to GET /snapshot + the WS events (store/officeStore.ts) and renders the
+// accessible HTML panels and replay controls alongside the Canvas, so they work even while the
+// 3D scene is still loading.
 export default function App() {
+  const start = useOfficeStore((s) => s.start);
+  const connected = useOfficeStore((s) => s.connected);
+  const loadError = useOfficeStore((s) => s.loadError);
+  const globalPause = useOfficeStore((s) => s.globalPause);
+
+  const [mode, setMode] = useState<CameraMode>("orbit");
+  const [floorIndex, setFloorIndex] = useState(0);
+  const [followAgentId, setFollowAgentId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+
+  useEffect(() => start(), [start]);
+
   return (
-    <Canvas camera={{ position: [10, 10, 14], fov: 50 }}>
-      <color attach="background" args={["#0d0d12"]} />
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[8, 12, 6]} intensity={0.8} />
-      <Office />
-      <OrbitControls />
-    </Canvas>
+    <>
+      <SceneErrorBoundary>
+        <Canvas camera={{ position: [10, 10, 14], fov: 50 }}>
+          <color attach="background" args={["#0d0d12"]} />
+          <ambientLight intensity={0.6} />
+          <directionalLight position={[8, 12, 6]} intensity={0.8} />
+          <Office
+            onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })}
+            onOpenTv={() => setPanel({ kind: "tv" })}
+            onOpenBoard={() => setPanel({ kind: "board" })}
+          />
+          <CameraRig mode={mode} floorIndex={floorIndex} followAgentId={followAgentId} />
+        </Canvas>
+      </SceneErrorBoundary>
+
+      <div className="hud">
+        <div className="hud-status" role="status">
+          {loadError ? `offline: ${loadError} (retrying)` : connected ? "connected" : "connecting…"}
+          {globalPause?.paused && <span className="hud-pause"> · trading paused{globalPause.reason ? `: ${globalPause.reason}` : ""}</span>}
+        </div>
+        <ReplayControls />
+        <CameraDock
+          mode={mode}
+          setMode={setMode}
+          floorIndex={floorIndex}
+          setFloorIndex={setFloorIndex}
+          followAgentId={followAgentId}
+          setFollowAgentId={setFollowAgentId}
+        />
+        <div className="hud-buttons">
+          <button type="button" onClick={() => setPanel({ kind: "tv" })}>
+            TV
+          </button>
+          <button type="button" onClick={() => setPanel({ kind: "board" })}>
+            board
+          </button>
+        </div>
+      </div>
+
+      {panel?.kind === "pc" && <PcPanel agentId={panel.agentId} onClose={() => setPanel(null)} />}
+      {panel?.kind === "tv" && <TvPanel onClose={() => setPanel(null)} />}
+      {panel?.kind === "board" && <BoardPanel onClose={() => setPanel(null)} />}
+    </>
   );
 }

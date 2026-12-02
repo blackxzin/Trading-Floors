@@ -1,0 +1,218 @@
+// Mirrors docs/CONTRATO-EVENTOS.md v1. The front ignores unknown event types/fields on purpose
+// (section 1), so these types are intentionally loose where the contract says "front must ignore".
+
+export type Floor = "LAB" | "SIM_DESK" | "EXNESS_DEMO" | "SENIOR";
+export type Market = "CRYPTO" | "GOLD" | "SILVER" | "FOREX" | "STOCKS" | "INDICES";
+export type AgentState = "NORMAL" | "CAUTIOUS" | "REVIEW" | "PAUSED" | "CONFIDENT";
+export type Activity = "WORKING" | "TALKING" | "RESTING" | "WATCHING_TV" | "AT_BOARD" | "WALKING" | "IN_ELEVATOR";
+export type HypothesisStatus = "PROPOSED" | "TESTING" | "VALIDATED" | "DISCARDED";
+export type Side = "BUY" | "SELL";
+export type OrderStatus = "PROPOSED" | "REJECTED" | "SENT" | "PARTIALLY_FILLED" | "FILLED" | "CANCELLED" | "UNKNOWN";
+export type Feed = "LIVE" | "DELAYED" | "REPLAY";
+
+export interface Agent {
+  agentId: string;
+  name: string;
+  personality: string;
+  specialty: Market;
+  floor: Floor;
+  deskId: string;
+  state: AgentState;
+  activity: Activity;
+  strategyId?: string;
+  symbol?: string;
+  sessionPnl: string;
+  joinedAt: string;
+  noteRef: string;
+}
+
+export interface Desk {
+  deskId: string;
+  floor: Floor;
+  index: number;
+}
+
+export interface Replay {
+  sessionId: string;
+  status: "PAUSED" | "RUNNING" | "FINISHED";
+  simTime: string;
+  speed: number;
+  startTime: string;
+  endTime: string;
+}
+
+export interface News {
+  newsId: string;
+  headline: string;
+  summary?: string;
+  source: string;
+  url?: string;
+  publishedAt: string;
+  updatedAt?: string;
+  feed: Feed;
+  markets: Market[];
+}
+
+export interface Ref {
+  kind: "NEWS" | "CHART" | "ORDER" | "HYPOTHESIS" | "BACKTEST" | "NOTE";
+  id: string;
+}
+
+export interface Message {
+  messageId: string;
+  fromAgentId: string;
+  toAgentId?: string;
+  text: string;
+  refs: Ref[];
+  time: string;
+}
+
+export interface Hypothesis {
+  hypothesisId: string;
+  authorAgentId: string;
+  market: Market;
+  title: string;
+  status: HypothesisStatus;
+  evidence: Ref[];
+  testIds: string[];
+  noteRef: string;
+  updatedAt: string;
+}
+
+export interface Metrics {
+  trades: number;
+  netPnl: string;
+  maxDrawdown: string;
+  winRate: string;
+}
+
+export interface TestRun {
+  testId: string;
+  hypothesisId: string;
+  strategyId: string;
+  strategyVersion: number;
+  startedAt: string;
+  finishedAt?: string;
+  development: Metrics;
+  evaluation: Metrics;
+  passed: boolean;
+  noteRef: string;
+}
+
+export interface Order {
+  orderId: string;
+  clientOrderId: string;
+  agentId: string;
+  symbol: string;
+  side: Side;
+  volume: string;
+  requestedPrice?: string;
+  avgFillPrice?: string;
+  status: OrderStatus;
+  fees: string;
+  rejection?: { code: string; message: string };
+  reason: string;
+  hypothesisId?: string;
+  strategyId: string;
+  strategyVersion: number;
+  broker: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Account {
+  currency: "USD";
+  initialBalance: string;
+  balance: string;
+  equity: string;
+  marginUsed: string;
+  freeMargin: string;
+  aggregateExposure: string;
+  globalLimit: string;
+  allocatedLimits: string;
+}
+
+export interface Portfolio {
+  agentId: string;
+  virtualBalance: string;
+  realizedPnl: string;
+  unrealizedPnl: string;
+  fees: string;
+  marginUsed: string;
+  positions: { symbol: string; side: Side; volume: string; avgPrice: string; unrealizedPnl: string }[];
+}
+
+export interface Budget {
+  agentId: string;
+  roundId: string;
+  limit: string;
+  balance: string;
+  nextLimit?: string;
+  maxLoss: string;
+  marginUsed: string;
+}
+
+export interface Criterion {
+  code: string;
+  label: string;
+  required: string;
+  current: string;
+  met: boolean;
+}
+
+export interface BrokerStatus {
+  broker: "SIMULATOR" | "EXNESS_DEMO" | "BINANCE_TESTNET";
+  connected: boolean;
+  accountMode: "DEMO" | "REAL" | "UNKNOWN";
+  stateCertain: boolean;
+  acceptingOrders: boolean;
+  message?: string;
+}
+
+export interface Snapshot {
+  sessionId: string;
+  lastSeq: number;
+  replay: Replay;
+  // Contract section 5 says `{paused, reason?}`; the running backend (commit cddd0dd) actually
+  // sends a bare boolean here — reported to Dev beck end, normalized defensively either way.
+  globalPause: boolean | { paused: boolean; reason?: string };
+  account: Account;
+  brokers: BrokerStatus[];
+  desks: Desk[];
+  agents: Agent[];
+  portfolios: Portfolio[];
+  budgets: Budget[];
+  hypotheses: Hypothesis[];
+  news: News[];
+  messages: Message[];
+}
+
+export interface AgentDetail {
+  agent: Agent;
+  portfolio: Portfolio;
+  budget: Budget;
+  budgetHistory: Budget[];
+  stateHistory: { from: AgentState; to: AgentState; reasonCode: string; reason: string; time: string }[];
+  criteria: Criterion[];
+  orders: Order[];
+  // Contract says `{reason, time} | null`; the running backend (commit cddd0dd) sends a bare
+  // string or null — reported to Dev beck end, handled leniently either way (PcPanel.tsx).
+  lastDecision: string | { reason: string; time: string } | null;
+  tests: TestRun[];
+}
+
+// Section 3: WebSocket envelope. `data` shape depends on `type`; the front switches on known
+// types only and ignores unknown ones (section 1) instead of failing.
+export interface WsEnvelope {
+  seq?: number; // absent only for RESYNC_REQUIRED
+  eventId?: string;
+  type: string;
+  v?: number;
+  sessionId?: string;
+  simTime?: string;
+  recordedAt?: string;
+  agentId?: string | null;
+  correlationId?: string | null;
+  causationId?: string | null;
+  data?: Record<string, unknown>;
+}

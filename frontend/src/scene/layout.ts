@@ -1,0 +1,59 @@
+import type { Agent, Desk, Floor as FloorId } from "../api/types";
+
+export const FLOOR_ORDER: { id: FloorId; label: string }[] = [
+  { id: "LAB", label: "Laboratório" },
+  { id: "SIM_DESK", label: "Mesa simulada" },
+  { id: "EXNESS_DEMO", label: "Mesa Exness Demo" },
+  { id: "SENIOR", label: "Mesa sênior" },
+];
+
+export const FLOOR_HEIGHT = 4;
+const DESK_SPACING = 2;
+export const ELEVATOR_LOCAL: [number, number, number] = [-4.3, 0, -2.8];
+export const TV_LOCAL: [number, number, number] = [3.8, 0, -2.8];
+export const BOARD_LOCAL: [number, number, number] = [4.3, 0, 2.8];
+export const SOFA_LOCAL: [number, number, number] = [2.6, 0, -2.2];
+const TV_FRONT_LOCAL: [number, number, number] = [3.2, 0, -1.9];
+const BOARD_FRONT_LOCAL: [number, number, number] = [3.6, 0, 2.3];
+
+export function floorY(floor: FloorId): number {
+  return (FLOOR_ORDER.findIndex((f) => f.id === floor) || 0) * FLOOR_HEIGHT;
+}
+
+export function deskLocalPosition(deskIndex: number, totalOnFloor: number): [number, number, number] {
+  const startX = -((Math.max(totalOnFloor, 1) - 1) * DESK_SPACING) / 2;
+  return [startX + deskIndex * DESK_SPACING, 0, 1];
+}
+
+export function groupDesksByFloor(desks: Desk[]): Record<FloorId, Desk[]> {
+  const out: Record<string, Desk[]> = {};
+  for (const d of desks) (out[d.floor] ||= []).push(d);
+  for (const list of Object.values(out)) list.sort((a, b) => a.index - b.index);
+  return out as Record<FloorId, Desk[]>;
+}
+
+// Where an agent's avatar should be right now: its own desk, or the elevator shaft on its
+// (already updated, per AGENT_PROMOTED/DEMOTED) floor while in transit. The avatar's rendered
+// position lerps toward this every frame, so floor/desk changes play out as smooth movement
+// instead of a teleport.
+export function agentTargetPosition(agent: Agent, desksByFloor: Record<FloorId, Desk[]>): [number, number, number] {
+  const y = floorY(agent.floor);
+  switch (agent.activity) {
+    case "IN_ELEVATOR":
+      return [ELEVATOR_LOCAL[0], y, ELEVATOR_LOCAL[2]];
+    case "RESTING":
+      return [SOFA_LOCAL[0], y, SOFA_LOCAL[2]];
+    case "WATCHING_TV":
+      return [TV_FRONT_LOCAL[0], y, TV_FRONT_LOCAL[2]];
+    case "AT_BOARD":
+      return [BOARD_FRONT_LOCAL[0], y, BOARD_FRONT_LOCAL[2]];
+    default: {
+      // WORKING, TALKING, WALKING (no destination of its own in the contract): the desk is the
+      // only position every agent always has, so it is the fallback target.
+      const floorDesks = desksByFloor[agent.floor] || [];
+      const deskIdx = floorDesks.findIndex((d) => d.deskId === agent.deskId);
+      const [x, , z] = deskLocalPosition(Math.max(deskIdx, 0), floorDesks.length);
+      return [x, y, z];
+    }
+  }
+}
