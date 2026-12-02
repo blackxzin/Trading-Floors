@@ -130,7 +130,8 @@ public final class Model {
         /** Fails at start-up on settings that would weaken the limits. */
         void validate(BigDecimal account, int seats) {
             boolean ok = initialLimit.signum() > 0 && globalLimit.signum() > 0 && globalLimit.compareTo(account) <= 0
-                    && roundSteps > 0 && !ladder.isEmpty() && ladder.get(0).signum() > 0 && fraction(maxLossPct)
+                    && roundSteps > 0 && minTrades >= 1 && consistency >= 1 && confidentStreak >= 1
+                    && demotionFailedRounds >= 1 && maxDrawdown.signum() >= 0 && !ladder.isEmpty() && ladder.get(0).signum() > 0 && fraction(maxLossPct)
                     && fraction(lossPct) && fraction(cautiousFactor);
             for (int i = 1; ok && i < ladder.size(); i++) {
                 ok = ladder.get(i).compareTo(ladder.get(i - 1)) > 0;

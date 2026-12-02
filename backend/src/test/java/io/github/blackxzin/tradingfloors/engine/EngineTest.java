@@ -548,6 +548,9 @@ class EngineTest {
         Model.Rules unordered = new Model.Rules();
         unordered.ladder = List.of(new BigDecimal("50"), new BigDecimal("25"));
         assertThrows(IllegalStateException.class, () -> unordered.validate(new BigDecimal("1800"), 16));
+        Model.Rules noSample = new Model.Rules();
+        noSample.minTrades = 0;
+        assertThrows(IllegalStateException.class, () -> noSample.validate(new BigDecimal("1800"), 16));
         new Model.Rules().validate(new BigDecimal("1800"), 16);
     }
 
@@ -563,6 +566,17 @@ class EngineTest {
         assertEquals("PAUSED", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
         e.resumeAgent("agt_gold", null);
         assertEquals("CAUTIOUS", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+    }
+
+    @Test
+    void maxLossHitWhilePausedResumesInReview() {
+        Engine e = engine();
+        e.step(12);
+        e.pauseAgent("agt_gold", null);
+        e.step(11); // the open position reaches the maximum loss while paused, before the round ends
+        assertEquals("PAUSED", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        e.resumeAgent("agt_gold", null);
+        assertEquals("REVIEW", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
     }
 
     @Test

@@ -645,7 +645,7 @@ public class Engine {
 
     private void checkMaxLoss(Agent a, String causeEventId) {
         Budget b = world.budgets.get(a.agentId);
-        if (b.lossUsed.compareTo(b.maxLoss) >= 0 && !a.state.equals("REVIEW") && !a.state.equals("PAUSED")) {
+        if (b.lossUsed.compareTo(b.maxLoss) >= 0 && !"REVIEW".equals(underlying(a))) {
             review(a, "MAX_LOSS", "Perda de " + b.lossUsed + " atingiu o máximo " + b.maxLoss + " da rodada.",
                     causeEventId);
         }
