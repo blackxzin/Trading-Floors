@@ -469,6 +469,19 @@ public class Engine {
 
     // ------------------------------------------------------------------ orders, risk, P&L
 
+    /**
+     * One opening order through the normal risk and persistence path. Package-private: there is no client or LLM
+     * entry point for orders; used by the replay concurrency tests.
+     */
+    synchronized Order placeOrder(String agentId, String side, BigDecimal volume) {
+        Order[] placed = new Order[1];
+        change(() -> {
+            Agent a = world.agent(agentId);
+            placed[0] = submit(a, a.symbol, side, volume, "ordem direta", null, false);
+        });
+        return placed[0];
+    }
+
     private void open(Agent a, Fixtures.Action x) {
         Hypothesis h = x.key() == null ? null : hypothesisByKey(x.key());
         submit(a, a.symbol, x.side(), x.volume(), x.reason(), h == null ? null : h.hypothesisId, false);

@@ -346,6 +346,73 @@ class EngineTest {
         assertEquals(1, json(e.snapshot()).get("calls").size());
     }
 
+    /** Releases all orders at the same instant, one thread each. */
+    private static List<Model.Order> concurrently(List<java.util.concurrent.Callable<Model.Order>> orders)
+            throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(orders.size());
+        var ready = new java.util.concurrent.CountDownLatch(orders.size());
+        var go = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var futures = orders.stream().map(order -> pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return order.call();
+            })).toList();
+            assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            go.countDown();
+            List<Model.Order> done = new ArrayList<>();
+            for (var f : futures) {
+                done.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return done;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentOrdersOfOneAgentNeverExceedItsCap() throws Exception {
+        Engine e = engine();
+        List<java.util.concurrent.Callable<Model.Order>> orders = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            orders.add(() -> e.placeOrder("agt_crypto", "BUY", new BigDecimal("0.006"))); // margin ~25 of 50
+        }
+        List<Model.Order> done = concurrently(orders);
+        assertEquals(1, done.stream().filter(o -> o.status.equals("FILLED")).count());
+        assertEquals(7, done.stream().filter(o -> o.status.equals("REJECTED")
+                && o.rejection.code().equals("AGENT_LIMIT")).count());
+        JsonNode portfolio = json(e.agentDetail("agt_crypto")).get("portfolio");
+        assertEquals(1, portfolio.get("positions").size());
+        assertTrue(new BigDecimal(portfolio.get("marginUsed").asText()).compareTo(Engine.AGENT_LIMIT) <= 0);
+    }
+
+    @Test
+    void concurrentOrdersOfManyAgentsNeverExceedTheGlobalCap() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            database();
+            engine();
+            // per-agent limits of 200 so that only the global cap (300) can stop the orders
+            Model.World world = store().latest().orElseThrow();
+            world.budgets.values().forEach(b -> b.limit = new BigDecimal("200.00"));
+            store().save(world);
+            Engine e = engine();
+            // each order needs about 120 to 126 of margin: any two fit, a third never does
+            var volumes = java.util.Map.of("agt_crypto", "0.030", "agt_gold", "0.06", "agt_forex", "0.11",
+                    "agt_index", "0.5");
+            List<java.util.concurrent.Callable<Model.Order>> orders = new ArrayList<>();
+            volumes.forEach((agent, volume) -> orders.add(() -> e.placeOrder(agent, "BUY", new BigDecimal(volume))));
+            List<Model.Order> done = concurrently(orders);
+
+            assertEquals(2, done.stream().filter(o -> o.status.equals("FILLED")).count());
+            assertEquals(2, done.stream().filter(o -> o.status.equals("REJECTED")
+                    && o.rejection.code().equals("GLOBAL_LIMIT")).count());
+            assertEquals(2, events(e, "ORDER_EXECUTED").size());
+            BigDecimal used = new BigDecimal(json(e.snapshot()).at("/account/marginUsed").asText());
+            assertTrue(used.compareTo(Engine.GLOBAL_LIMIT) <= 0, "margin " + used);
+            assertTrue(used.compareTo(new BigDecimal("200")) > 0, "two orders really are open: " + used);
+        }
+    }
+
     @Test
     void limitsAndPausesRejectOrders() {
         Engine e = engine();
