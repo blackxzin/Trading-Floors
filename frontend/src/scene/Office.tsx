@@ -48,7 +48,7 @@ export function Office({
 
   return (
     <group>
-      <NightBackdrop />
+      <NightBackdrop groundY={LOBBY_Y} />
       <TowerShell baseY={LOBBY_Y} topY={ROOFTOP_Y} />
       <CityGround y={LOBBY_Y} />
       <Lobby y={LOBBY_Y} />

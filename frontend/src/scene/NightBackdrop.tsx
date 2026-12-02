@@ -165,15 +165,17 @@ function DistantGround() {
   );
 }
 
-export function NightBackdrop() {
+export function NightBackdrop({ groundY = 0 }: { groundY?: number }) {
   return (
     <group>
       <SkyDome />
       <Stars radius={82} depth={30} count={1200} factor={1.6} fade speed={0.2} />
-      <Hills />
-      <DistantGround />
-      <DistantSkyline />
-      <CityLightsField />
+      <group position={[0, groundY, 0]}>
+        <Hills />
+        <DistantGround />
+        <DistantSkyline />
+        <CityLightsField />
+      </group>
     </group>
   );
 }
