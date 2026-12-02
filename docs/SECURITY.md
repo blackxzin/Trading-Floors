@@ -42,7 +42,7 @@ Um site aberto no navegador consegue falar com `localhost`.
 - B4 DEVE: filtro de redação nos logs (`password`, `secret`, `apiKey`, `signature`, `Authorization`, `X-MBX-APIKEY`); não logar corpo de requisição de conexão nem query assinada.
 - B5 DEVE: frontend não guarda credencial (sem `localStorage`, limpa o campo após enviar); nenhum segredo em `VITE_*`.
 - B6: README manda criar chave Testnet própria, nunca chave de produção.
-- **Decisão aberta (ADR 001):** senha MT5 "guardada só na ponte". Recomendo que o usuário preencha o `.env` da ponte e a tela só mostre status. Se a tela aceitar a senha, o backend repassa sem persistir nem logar.
+- B7 DEVE (decidido pelo Lucas, ADR 001): a senha MT5 existe só no `.env` da ponte. O app nunca a pede, recebe, repassa nem guarda: sem campo na tela, sem campo na API, e o backend não a lê. A tela só mostra o status da conexão.
 
 ### C. Guarda de conta real (falha fechada)
 - C1 DEVE: MT5 aceita somente `trade_mode == ACCOUNT_TRADE_MODE_DEMO`. `REAL`, `CONTEST`, nulo ou erro: recusa.
@@ -91,7 +91,7 @@ Um site aberto no navegador consegue falar com `localhost`.
 | 0 | Contrato: sem campo de segredo em evento; comandos com ID de idempotência; cliente não define risco (A4, B1, D1, D6, H1) |
 | 1 | A1, A2, A4, A5, F4, G1–G3, H1, I |
 | 2 | D1–D6, E1–E4, F1, G4 |
-| 3 | A3, B1–B6, C1–C6, D4, F2, F3 |
+| 3 | A3, B1–B7, C1–C6, D4, F2, F3 |
 | 4 | Varredura de segredos no histórico Git, dependências, README |
 
 ## Testes de segurança obrigatórios

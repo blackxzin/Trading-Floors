@@ -10,4 +10,4 @@ conhecido_em: 2026-12-02T00:00:00Z
 # Segurança, fase 0
 
 Modelo de ameaças em `docs/SECURITY.md`; itens `DEVE` bloqueiam a fase.
-Decisão aberta: onde o usuário digita a senha MT5 (recomendado: `.env` da ponte).
+Decidido (Lucas, ADR 001): senha MT5 só no `.env` da ponte, nunca digitada no app.
