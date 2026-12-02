@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -6,12 +6,22 @@ import type { Agent, Desk, Floor as FloorId } from "../api/types";
 import { useOfficeStore } from "../store/officeStore";
 import { agentTargetPosition } from "./layout";
 
-// Boss's rooftop/phone task: a dashed line + pulsing icon linking an active call's caller and
-// callee(s) across floors. Driven only by store.calls (CALL_STARTED/CALL_ENDED) — no client-
-// invented call state. Uses each participant's logical target position (agentTargetPosition)
-// rather than their live lerped position, which is accurate enough since a call's participants
-// are stationary at a desk/lounge phone, not walking.
-function CallLink({ a, b }: { a: () => THREE.Vector3 | null; b: () => THREE.Vector3 | null }) {
+// Boss's rooftop/phone task, call-link half (the phone-to-ear pose + ring/speech icon live in
+// AgentAvatar.tsx instead, per Boss's split): a dashed line linking an active call's caller and
+// callee(s) across floors, click opens the call panel. Driven only by store.calls
+// (CALL_STARTED/CALL_ENDED) — no client-invented call state. Uses each participant's logical
+// target position (agentTargetPosition) rather than their live lerped position, which is accurate
+// enough since a call's participants are stationary at a desk/lounge phone, not walking.
+function CallLink({
+  a,
+  b,
+  onOpen,
+}: {
+  a: () => THREE.Vector3 | null;
+  b: () => THREE.Vector3 | null;
+  onOpen?: () => void;
+}) {
+  const midRef = useMemo(() => new THREE.Object3D(), []);
   const line = useMemo(() => {
     const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     const material = new THREE.LineDashedMaterial({ color: "#8fe3ff", dashSize: 0.18, gapSize: 0.12, transparent: true, opacity: 0.85 });
@@ -27,36 +37,38 @@ function CallLink({ a, b }: { a: () => THREE.Vector3 | null; b: () => THREE.Vect
     positions.setXYZ(1, pb.x, pb.y, pb.z);
     positions.needsUpdate = true;
     line.computeLineDistances();
-  });
-
-  return <primitive object={line} />;
-}
-
-function CallIcon({ getPosition }: { getPosition: () => THREE.Vector3 | null }) {
-  const ref = useRef<THREE.Group>(null);
-
-  useFrame((frame) => {
-    const p = getPosition();
-    if (!p || !ref.current) return;
-    ref.current.position.set(p.x, p.y + 1.35, p.z);
-    ref.current.scale.setScalar(0.85 + Math.sin(frame.clock.elapsedTime * 6) * 0.15);
+    midRef.position.lerpVectors(pa, pb, 0.5);
   });
 
   return (
-    <group ref={ref}>
-      <mesh>
-        <sphereGeometry args={[0.08, 8, 6]} />
-        <meshStandardMaterial color="#8fe3ff" emissive="#8fe3ff" emissiveIntensity={1} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.14, 0.012, 6, 16]} />
-        <meshStandardMaterial color="#8fe3ff" emissive="#8fe3ff" emissiveIntensity={0.6} transparent opacity={0.6} />
-      </mesh>
-    </group>
+    <>
+      <primitive object={line} />
+      {/* A thin dashed line is an unreliable raycast target; a small invisible sphere at its
+          midpoint is the actual click target for opening the call panel. */}
+      <primitive object={midRef}>
+        <mesh
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen?.();
+          }}
+        >
+          <sphereGeometry args={[0.22, 8, 6]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      </primitive>
+    </>
   );
 }
 
-export function CallOverlay({ agents, desksByFloor }: { agents: Agent[]; desksByFloor: Record<FloorId, Desk[]> }) {
+export function CallOverlay({
+  agents,
+  desksByFloor,
+  onOpenCall,
+}: {
+  agents: Agent[];
+  desksByFloor: Record<FloorId, Desk[]>;
+  onOpenCall?: (callId?: string) => void;
+}) {
   const calls = useOfficeStore((s) => s.calls);
   const byId = useMemo(() => {
     const out: Record<string, Agent> = {};
@@ -75,15 +87,17 @@ export function CallOverlay({ agents, desksByFloor }: { agents: Agent[]; desksBy
 
   const items: ReactNode[] = [];
   for (const call of activeCalls) {
-    if (byId[call.fromAgentId]) {
-      items.push(<CallIcon key={`icon:${call.callId}:${call.fromAgentId}`} getPosition={positionOf(call.fromAgentId)} />);
-    }
+    if (!byId[call.fromAgentId]) continue;
     for (const toId of call.toAgentIds) {
       if (!byId[toId]) continue;
-      items.push(<CallIcon key={`icon:${call.callId}:${toId}`} getPosition={positionOf(toId)} />);
-      if (byId[call.fromAgentId]) {
-        items.push(<CallLink key={`link:${call.callId}:${toId}`} a={positionOf(call.fromAgentId)} b={positionOf(toId)} />);
-      }
+      items.push(
+        <CallLink
+          key={`link:${call.callId}:${toId}`}
+          a={positionOf(call.fromAgentId)}
+          b={positionOf(toId)}
+          onOpen={() => onOpenCall?.(call.callId)}
+        />,
+      );
     }
   }
 

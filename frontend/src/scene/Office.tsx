@@ -82,7 +82,7 @@ export function Office({
       {agentList.map((agent) => (
         <AgentAvatar key={agent.agentId} agent={agent} desksByFloor={desksByFloor} onClick={onOpenPc} />
       ))}
-      <CallOverlay agents={agentList} desksByFloor={desksByFloor} />
+      <CallOverlay agents={agentList} desksByFloor={desksByFloor} onOpenCall={onOpenCall} />
     </group>
   );
 }
