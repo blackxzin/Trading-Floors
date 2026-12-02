@@ -75,6 +75,33 @@ Executar cada caso com fixture/relógio fixos, banco e vault isolados. Comparar 
 | I06 | Feed atualizado, atrasado, falhando, repetido e com dado posterior ao relógio. | Deduplicação, origem/horário/status visíveis; último dado disponível exibido sem fingir atualidade; conteúdo futuro não vaza no replay. |
 | I07 | Sem terminal MT5 ou credenciais demo/testnet. | Contratos dos adaptadores passam com mocks; modo local continua operante; relatório marca validação externa ao vivo como **pendente**. |
 
+### Gate MT5 demo para execução noturna (prioridade da fase 3)
+
+Executar primeiro com ponte MT5 **falsa**, banco e vault isolados, sem credenciais. Depois repetir os casos
+aplicáveis na conta Exness **DEMO** somente após Boss confirmar terminal pronto e Cyber aprovar ponte,
+guarda demo e reconciliação. Registrar ambiente, versão, início/fim, configuração de limites (sem segredos),
+`clientOrderId`, eventos, posições, negócios e resultado. Um teste com ponte falsa não valida a conta demo real.
+Não usar conta real nem tentar ordem para verificar a recusa: simular `REAL`/`CONTEST` na ponte falsa.
+
+| ID | Passos | Aceite |
+|---|---|---|
+| M301 | Iniciar Postgres, ponte falsa e backend `LIVE` pelo script; abrir UI, consultar saúde/status e parar. | Serviços escutam apenas no loopback; UI mostra `LIVE DEMO`, ponte, conta demo, reconciliação e pausa. Backend inicia **PAUSED**; nenhuma ordem sai antes da reconciliação e de retomada explícita. Parada encerra processos sem deixar ordem pendente. |
+| M302 | Ponte informa `DEMO`, depois `REAL`, `CONTEST`, modo ausente e troca para `REAL` imediatamente antes do envio. | Só `DEMO` aceita; demais casos recusam e desconectam antes de `order_send`. Troca de modo bloqueia também uma ordem já proposta. Token ausente/errado na ponte dá 401/403 sem efeito. |
+| M303 | Propor ordem com menor volume permitido, volume fora de mínimo/passo/máximo, margem insuficiente, spread acima do teto e cotação velha/ausente. | Somente proposta válida chega à ponte; volume, margem, spread, preço e limites são verificados de novo imediatamente antes do envio. Rejeições não mudam posição, saldo ou exposição. |
+| M304 | Propor ordens concorrentes de agentes diferentes no limite individual, perda máxima e teto global. | Reserva atômica mantém margem aberta total e exposição por agente dentro da configuração; pausa e revisão impedem abertura; lucro não libera limite violado. |
+| M305 | Interromper resposta após `order_send`, antes da confirmação; reiniciar backend e ponte; simular ordem existente, ausente e resultado inconclusivo na consulta por `clientOrderId`. | Intenção durável precede envio. Estado incerto pausa novas ordens; reconciliação consulta ordens, posições e negócios antes de qualquer retry. Ordem existente produz um fill só; ausência comprovada permite decisão segura; inconclusivo permanece pausado. |
+| M306 | Derrubar ponte, perder rede e recuperar enquanto há posição; reiniciar backend em cada estado. | Falha torna conta incerta e pausa abertura; sem retry cego. Retomada exige reconciliação completa. Estado e IDs persistem; UI e eventos mostram falha e recuperação. |
+| M307 | Levar agente a `REVIEW` com posição aberta e testar kill switch pela API, CLI e UI. | Entrada em revisão força fechamento redutor quando conta está certa; não abre outra posição. Kill switch pausa globalmente e confirma no painel; com conta incerta, não envia fechamento às cegas e mantém alerta até reconciliação. |
+| M308 | Rodar relógio de parede por duas rodadas curtas configuradas para teste; alternar cotação e horários. | `LIVE` usa cotações da ponte e tempo real, sem consumir fixture; eventos de rodada acontecem uma vez por limite de tempo. `REPLAY` permanece determinístico e separado. |
+| M309 | Simular crash de ponte, backend e frontend sob `run-overnight.sh`; reiniciar o processo supervisor. | Serviços voltam, logs continuam em `logs/` sem credenciais, reconciliação vem antes da retomada; estado incerto fica pausado. Não há processos ou ordens duplicados. |
+| M310 | Inspecionar conta em modo hedging e netting; dois agentes tentam mesmo símbolo. | Hedging atribui por `clientOrderId`/magic; netting sem atribuição segura recusa o segundo agente. Posição e negócio reconciliam com P&L individual/global. |
+| M311 | Manter ponte falsa em execução por uma noite ou janela equivalente documentada; injetar falhas de rede e restart; consultar saúde, eventos e conta periodicamente. | Sem ordem duplicada, exposição acima do teto, progresso silenciosamente parado, divergência de posição/P&L ou segredo em log. Toda falha tem estado visível; se reconciliação não fechar, execução segue pausada. Registrar contagem de ordens, recusas, reinícios e tempo em estado incerto. |
+| M312 | Após aprovação, repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
+
+**Bloqueio do gate noturno:** qualquer falha em M301–M310, ou Cyber sem parecer positivo, mantém `LIVE`
+pausado. M311 com ponte falsa precisa passar antes de M312. No soak demo, pausa imediata diante de conta não demo,
+estado incerto, ordem duplicada, reconciliação divergente, exposição acima do teto ou ausência de cotação válida.
+
 ## Segurança obrigatória em cada fase aplicável
 
 Os `DEVE` de [SECURITY.md](SECURITY.md) bloqueiam a fase indicada naquele documento. Cobertura mínima:
