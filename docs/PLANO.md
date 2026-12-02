@@ -22,7 +22,7 @@ As duplas questionam as decisões uma da outra. Decisões que afetam mais de uma
 0. **Contrato** — Dev beck end escreve `docs/CONTRATO-EVENTOS.md` (eventos WebSocket e REST: teste iniciado, ordem proposta/rejeitada/executada, revisão, notícia, conversa, promoção, novato, mudança de estado/orçamento). Deve Front end aprova. Ninguém codifica integração antes disso.
 1. **Fluxo local completo** — 4 andares visíveis, 4 agentes no Laboratório (cripto, ouro, forex, índice), replay de preços e notícias pelas fixtures, monitores clicáveis, TV, mural, 1 promoção com 1 novato pelo elevador.
 2. **Carteiras e cérebro** — orçamento por rodada (exemplo 50 → 35 → teto 25 → 35 → 50), metas, rebaixamento, estados (normal, cauteloso, em revisão, em pausa, confiante), conversas com evidência, leitura e escrita no vault.
-3. **Ao vivo e corretoras** — feeds ao vivo, simulador com cotação atual, ponte Exness Demo (MT5) e Binance Testnet. Sem terminal/credenciais: testes de contrato e "validação ao vivo pendente".
+3. **Ao vivo e corretoras** — obrigatório antes de qualquer corretora: fechamento forçado quando o agente entra em revisão (não só no fim da rodada); feeds ao vivo, simulador com cotação atual, ponte Exness Demo (MT5) e Binance Testnet. Sem terminal/credenciais: testes de contrato e "validação ao vivo pendente".
 4. **Acabamento** — teste pela interface, acessibilidade dos painéis, README com todos os comandos.
 
 ## Conexão com corretoras (Exness e Binance)

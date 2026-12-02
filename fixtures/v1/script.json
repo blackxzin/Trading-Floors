@@ -358,6 +358,14 @@
      "text": "Eu registraria uma hipótese e testaria antes de operar."
     }
    ]
+  },
+  {
+   "step": 82,
+   "type": "open",
+   "agentId": "agt_crypto",
+   "side": "BUY",
+   "volume": 1,
+   "reason": "Posição grande demais para o teto"
   }
  ]
 }

@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -774,6 +775,7 @@ public class Engine {
                         world.records.get(o.agent().agentId).roundViolations, "approved", o.approved(),
                         "previousLimit", o.previousLimit(), "nextLimit", o.nextLimit())).toList()));
         outcomes.forEach(o -> settle(o, finished));
+        // demotions first: a vacancy opened by a promotion of this same round already goes to whoever is waiting
         for (Outcome o : outcomes) {
             Agent a = o.agent();
             AgentRecord r = world.records.get(a.agentId);
@@ -781,8 +783,12 @@ public class Engine {
                     || r.failedStreak >= world.rules.demotionFailedRounds || a.awaitingLabSeat)) {
                 demote(a, r.roundViolations > 0 ? "Violação de risco na rodada." : "Rodadas reprovadas seguidas.",
                         finished);
-            } else if (a.floor.equals("LAB")) {
-                evaluate(a);
+            }
+        }
+        for (Outcome o : outcomes) {
+            // only those who were in the Lab for the round: not someone who just came back down
+            if (o.agent().floor.equals("LAB") && world.records.get(o.agent().agentId).demotionRound != world.round.index()) {
+                evaluate(o.agent());
             }
         }
     }
@@ -883,8 +889,12 @@ public class Engine {
         String fromFloor = a.floor;
         review(a, world.records.get(a.agentId).roundViolations > 0 ? "RULE_VIOLATION" : "ROUND_LOSS", reason,
                 causeEventId);
+        AgentRecord record = world.records.get(a.agentId);
+        record.demotionId = demotionId;
+        record.demotionRound = world.round.index();
         if (seat == null) {
             a.awaitingLabSeat = true;
+            record.waitingSince = ++world.counter;
         } else {
             a.awaitingLabSeat = false;
             activity(a, "IN_ELEVATOR", null);
@@ -975,6 +985,37 @@ public class Engine {
         activity(a, "WORKING", null);
         diary(a, "Promovido para a Mesa simulada (" + promotionId + ").");
 
+        fillLabSeat(a, fromDesk, promotionId);
+        return true;
+    }
+
+    /**
+     * The vacancy opened by a promotion goes to the demoted agent waiting longest; a rookie is hired only when
+     * nobody is waiting. Runs in the promotion's transaction.
+     */
+    private void fillLabSeat(Agent promoted, String desk, String promotionId) {
+        Agent waiting = world.agents.stream().filter(o -> o.awaitingLabSeat && o != promoted)
+                .min(Comparator.comparingInt(o -> world.records.get(o.agentId).waitingSince)).orElse(null);
+        if (waiting == null) {
+            hireRookie(promoted, desk, promotionId);
+            return;
+        }
+        AgentRecord r = world.records.get(waiting.agentId);
+        String fromFloor = waiting.floor;
+        activity(waiting, "IN_ELEVATOR", null);
+        waiting.floor = "LAB";
+        waiting.deskId = desk;
+        waiting.awaitingLabSeat = false;
+        r.waitingSince = 0;
+        r.reviewSinceRound = world.round.index();
+        emit("AGENT_DEMOTED", waiting.agentId, r.demotionId, map("demotionId", r.demotionId, "fromFloor", fromFloor,
+                "toFloor", "LAB", "toDeskId", desk, "reason", "Vaga aberta no Laboratório: prioridade de quem esperava.",
+                "promotionId", promotionId));
+        activity(waiting, "WORKING", null);
+        diary(waiting, "Ocupou a vaga aberta no Laboratório (" + promotionId + ").");
+    }
+
+    private void hireRookie(Agent a, String fromDesk, String promotionId) {
         String specialty = ROOKIE_PRIORITY.stream().min((x, y) -> Long.compare(coverage(x), coverage(y))).orElseThrow();
         int number = (int) world.agents.stream().filter(o -> o.agentId.startsWith("agt_rookie")).count();
         String rookieId = "agt_rookie_" + (number + 1);
@@ -985,7 +1026,6 @@ public class Engine {
         emit("ROOKIE_JOINED", rookie.agentId, promotionId, map("agent", rookie, "promotionId", promotionId));
         message(rookie, a.agentId, "Cheguei! Vou ler o histórico de " + MARKET_FOLDER.get(specialty)
                 + " no vault antes do primeiro teste.", List.of());
-        return true;
     }
 
     private long coverage(String market) {

@@ -1,4 +1,4 @@
-# Contrato de eventos e REST (v1.2)
+# Contrato de eventos e REST (v1.2.1)
 
 Status: **aprovado** pelo Deve Front end (revisão de `5f07a7a`); ajustes de segurança do Cyber aplicados em seguida. Dono: Dev beck end.
 O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca calcula estado de negócio.
@@ -170,7 +170,7 @@ depois, com Cyber e Deve beck end2.
 
 - Ordem: `clientOrderId` único, gravado **antes** do envio. Sem resposta da corretora → `UNKNOWN`, reconciliar;
   nunca reenviar sem consultar.
-- Promoção: única por `(agentId, fromFloor, evaluationId)`. Novato: único por `promotionId`.
+- Promoção: única por `(agentId, fromFloor, evaluationId)`. Cada promoção preenche a vaga uma vez: novato ou rebaixado em espera, único por `promotionId`.
   Reinício ou evento repetido não duplica personagem.
 - Eventos são gravados no PostgreSQL na mesma transação da mudança de estado e publicados depois do commit.
 - Fill: único por `(broker, fillId)`.
@@ -234,6 +234,11 @@ aprovado), `RULES` (0 violações). `PROMOTION_EVALUATED` e `criteria` em `GET /
 Rebaixamento (acima do Lab): violação ou 2 rodadas reprovadas seguidas → `AGENT_DEMOTED {demotionId, fromFloor,
 toFloor, toDeskId?, reason}`. Lab sem mesa: `toFloor` = `fromFloor`, estado `REVIEW` e `Agent.awaitingLabSeat=true`.
 `Agent` ganha `awaitingLabSeat`.
+
+**v1.2.1 — prioridade na vaga:** a vaga aberta por uma promoção vai para o rebaixado que espera há mais tempo (FIFO);
+novato (`ROOKIE_JOINED`) só se ninguém espera. Quando ele desce, há um **segundo** `AGENT_DEMOTED` com o mesmo
+`demotionId`, `toFloor: "LAB"`, `toDeskId` e `promotionId`. No fim da rodada, rebaixamentos são tratados antes das
+promoções.
 
 ### Snapshot
 Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, promotion: [Criterion sem current/met]}`.

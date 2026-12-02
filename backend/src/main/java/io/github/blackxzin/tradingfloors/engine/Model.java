@@ -236,6 +236,10 @@ public final class Model {
         public String reviewId;
         /** State underneath a manual pause; rules update it and resume restores it. */
         public String pausedState;
+        /** Position in the queue for a Lab seat (lower first) and the demotion that put the agent there. */
+        public int waitingSince;
+        public int demotionRound;
+        public String demotionId;
         public String lastDecision;
         public List<Map<String, Object>> stateHistory = new ArrayList<>();
         public List<Map<String, Object>> budgetHistory = new ArrayList<>();

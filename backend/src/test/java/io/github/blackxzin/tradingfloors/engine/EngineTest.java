@@ -597,6 +597,52 @@ class EngineTest {
     }
 
     @Test
+    void waitingDemotedAgentTakesTheNextLabSeatInsteadOfARookieInOrderOfArrival() {
+        Engine e = engine();
+        e.step(96); // scripted: crypto violates upstairs and is demoted while the Lab is full
+        assertTrue(json(e.agentDetail("agt_crypto")).at("/agent/awaitingLabSeat").asBoolean());
+        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+
+        Model.World w = store().latest().orElseThrow();
+        // a second agent waits too, having arrived later
+        Model.Agent second = w.agent("agt_forex");
+        second.floor = "SIM_DESK";
+        second.deskId = "desk_sim_desk_2";
+        second.state = "REVIEW";
+        second.awaitingLabSeat = true;
+        w.records.get("agt_forex").waitingSince = w.records.get("agt_crypto").waitingSince + 1;
+        w.records.get("agt_forex").demotionId = "dem_second";
+        // give the index agent everything the criteria ask for
+        Model.Agent index = w.agent("agt_index");
+        index.state = "NORMAL";
+        w.records.get("agt_index").closedTrades = 3;
+        w.records.get("agt_index").violations = 0;
+        w.budgets.get("agt_index").approvedStreak = 2;
+        w.portfolios.get("agt_index").realizedPnl = new BigDecimal("5.00");
+        Model.TestRun test = new Model.TestRun();
+        test.testId = "tst_extra";
+        test.strategyId = index.strategyId;
+        test.passed = true;
+        w.tests.add(test);
+        String seat = index.deskId;
+        store().save(w);
+
+        Engine restarted = engine();
+        assertTrue(restarted.promote("agt_index", "extra-evaluation"));
+        JsonNode crypto = json(restarted.agentDetail("agt_crypto")).get("agent");
+        assertEquals("LAB", crypto.get("floor").asText());
+        assertEquals(seat, crypto.get("deskId").asText());
+        assertFalse(crypto.get("awaitingLabSeat").asBoolean());
+        assertTrue(json(restarted.agentDetail("agt_forex")).at("/agent/awaitingLabSeat").asBoolean(), "FIFO");
+        assertEquals(1, events(restarted, "ROOKIE_JOINED").size(), "no rookie for that vacancy");
+
+        Engine again = engine();
+        assertFalse(again.promote("agt_index", "extra-evaluation"));
+        assertEquals(seat, json(again.agentDetail("agt_crypto")).at("/agent/deskId").asText());
+        assertEquals(5, json(again.snapshot()).get("agents").size());
+    }
+
+    @Test
     void limitsAndPausesRejectOrders() {
         Engine e = engine();
         e.step(26);
