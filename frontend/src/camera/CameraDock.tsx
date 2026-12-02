@@ -20,18 +20,24 @@ export function CameraDock({
   setFollowAgentId: (id: string | null) => void;
 }) {
   const agents = useOfficeStore((s) => s.agents);
+  const views = [
+    { id: -1, label: "ALL FLOORS" },
+    ...FLOOR_ORDER.map((floor, index) => ({ id: index, label: floor.label.toUpperCase() })),
+    { id: FLOOR_ORDER.length, label: "ROOFTOP LOUNGE" },
+  ];
 
   return (
-    <div className="camera-dock glass" role="group" aria-label="camera controls">
-      <button type="button" aria-pressed={mode === "orbit"} onClick={() => setMode("orbit")}>
-        orbit
-      </button>
-      <button type="button" aria-pressed={mode === "firstPerson"} onClick={() => setMode("firstPerson")}>
-        first-person
-      </button>
-      <label>
-        follow
-        <select
+    <>
+      <div className="camera-dock glass" role="group" aria-label="camera controls">
+        <button type="button" aria-pressed={mode === "orbit"} onClick={() => setMode("orbit")}>
+          orbit
+        </button>
+        <button type="button" aria-pressed={mode === "firstPerson"} onClick={() => setMode("firstPerson")}>
+          first-person
+        </button>
+        <label>
+          follow
+          <select aria-label="follow agent"
           value={followAgentId ?? ""}
           onChange={(e) => {
             const id = e.target.value || null;
@@ -45,20 +51,24 @@ export function CameraDock({
               {a.name}
             </option>
           ))}
-        </select>
-      </label>
-      {mode === "orbit" && (
-        <label>
-          floor
-          <select value={floorIndex} onChange={(e) => setFloorIndex(Number(e.target.value))}>
-            {FLOOR_ORDER.map((f, i) => (
-              <option key={f.id} value={i}>
-                {f.label}
-              </option>
-            ))}
           </select>
         </label>
-      )}
-    </div>
+      </div>
+      <nav className="floor-list glass" aria-label="floor views">
+        {views.map((view) => (
+          <button
+            key={view.id}
+            type="button"
+            aria-pressed={floorIndex === view.id}
+            onClick={() => {
+              setFloorIndex(view.id);
+              setMode("orbit");
+            }}
+          >
+            {view.label}
+          </button>
+        ))}
+      </nav>
+    </>
   );
 }

@@ -8,13 +8,15 @@ export const FLOOR_ORDER: { id: FloorId; label: string }[] = [
 ];
 
 export const FLOOR_HEIGHT = 4;
+export const ROOFTOP_Y = FLOOR_HEIGHT * FLOOR_ORDER.length;
 const DESK_SPACING = 2;
 export const ELEVATOR_LOCAL: [number, number, number] = [-4.3, 0, -2.8];
 export const TV_LOCAL: [number, number, number] = [3.8, 0, -2.8];
-export const BOARD_LOCAL: [number, number, number] = [4.3, 0, 2.8];
+export const BOARD_LOCAL: [number, number, number] = [4.3, 0, -3.6];
 export const SOFA_LOCAL: [number, number, number] = [2.6, 0, -2.2];
-const TV_FRONT_LOCAL: [number, number, number] = [3.2, 0, -1.9];
-const BOARD_FRONT_LOCAL: [number, number, number] = [3.6, 0, 2.3];
+export const ROOFTOP_SOFA_LOCAL: [number, number, number] = [2.35, 0, 2.2];
+export const ROOFTOP_TV_FRONT_LOCAL: [number, number, number] = [3.25, 0, -1.95];
+const BOARD_FRONT_LOCAL: [number, number, number] = [3.6, 0, -2.55];
 
 export function floorY(floor: FloorId): number {
   return (FLOOR_ORDER.findIndex((f) => f.id === floor) || 0) * FLOOR_HEIGHT;
@@ -42,9 +44,9 @@ export function agentTargetPosition(agent: Agent, desksByFloor: Record<FloorId, 
     case "IN_ELEVATOR":
       return [ELEVATOR_LOCAL[0], y, ELEVATOR_LOCAL[2]];
     case "RESTING":
-      return [SOFA_LOCAL[0], y, SOFA_LOCAL[2]];
+      return [ROOFTOP_SOFA_LOCAL[0], ROOFTOP_Y, ROOFTOP_SOFA_LOCAL[2]];
     case "WATCHING_TV":
-      return [TV_FRONT_LOCAL[0], y, TV_FRONT_LOCAL[2]];
+      return [ROOFTOP_TV_FRONT_LOCAL[0], ROOFTOP_Y, ROOFTOP_TV_FRONT_LOCAL[2]];
     case "AT_BOARD":
       return [BOARD_FRONT_LOCAL[0], y, BOARD_FRONT_LOCAL[2]];
     default: {
@@ -53,7 +55,7 @@ export function agentTargetPosition(agent: Agent, desksByFloor: Record<FloorId, 
       const floorDesks = desksByFloor[agent.floor] || [];
       const deskIdx = floorDesks.findIndex((d) => d.deskId === agent.deskId);
       const [x, , z] = deskLocalPosition(Math.max(deskIdx, 0), floorDesks.length);
-      return [x, y, z];
+      return [x, y, z + (agent.activity === "WORKING" ? 0.82 : 0)];
     }
   }
 }

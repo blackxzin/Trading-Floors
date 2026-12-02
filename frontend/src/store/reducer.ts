@@ -7,6 +7,7 @@ import type {
   Hypothesis,
   Message,
   News,
+  Portfolio,
   Replay,
   Snapshot,
   WsEnvelope,
@@ -17,6 +18,7 @@ export interface OfficeData {
   replay: Replay | null;
   globalPause: { paused: boolean; reason?: string } | null;
   account: Account | null;
+  portfolios: Record<string, Portfolio>;
   brokers: BrokerStatus[];
   desks: Desk[];
   agents: Record<string, Agent>;
@@ -34,6 +36,7 @@ export function emptyOfficeData(): OfficeData {
     replay: null,
     globalPause: null,
     account: null,
+    portfolios: {},
     brokers: [],
     desks: [],
     agents: {},
@@ -50,6 +53,7 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     replay: snap.replay,
     globalPause: { paused: snap.globalPause },
     account: snap.account,
+    portfolios: byId(snap.portfolios, (p) => p.agentId),
     brokers: snap.brokers,
     desks: snap.desks,
     agents: byId(snap.agents, (a) => a.agentId),
@@ -89,8 +93,14 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
       const h = data.hypothesis as Hypothesis;
       return { ...state, hypotheses: { ...state.hypotheses, [h.hypothesisId]: h } };
     }
-    case "PORTFOLIO_CHANGED":
-      return data.account ? { ...state, account: data.account as Account } : state;
+    case "PORTFOLIO_CHANGED": {
+      const portfolio = data.portfolio as Portfolio | undefined;
+      return {
+        ...state,
+        ...(data.account ? { account: data.account as Account } : {}),
+        ...(portfolio ? { portfolios: { ...state.portfolios, [portfolio.agentId]: portfolio } } : {}),
+      };
+    }
     case "BUDGET_CHANGED": {
       if (!data.budget) return state;
       const b = data.budget as Budget;

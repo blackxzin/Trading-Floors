@@ -31,8 +31,9 @@ export function CameraRig({
 
   useEffect(() => {
     if (mode !== "orbit") return;
-    const y = floorIndex * FLOOR_HEIGHT + 2;
-    camera.position.set(10, y + 8, 14);
+    const y = floorIndex < 0 ? 6 : floorIndex * FLOOR_HEIGHT + 1.25;
+    if (floorIndex < 0) camera.position.set(18, 20, 24);
+    else camera.position.set(7, y + 3.5, 10);
     orbitRef.current?.target.set(0, y, 0);
     orbitRef.current?.update();
   }, [mode, floorIndex, camera]);
@@ -58,7 +59,7 @@ export function CameraRig({
       if (!agent) return;
       const desksByFloor = groupDesksByFloor(desks);
       const [tx, ty, tz] = agentTargetPosition(agent, desksByFloor);
-      const target = new THREE.Vector3(tx, ty + 2.5, tz + 4);
+      const target = new THREE.Vector3(tx + 3.2, ty + 2.5, tz + 3.5);
       camera.position.lerp(target, Math.min(1, 3 * delta));
       camera.lookAt(tx, ty + 0.8, tz);
     }

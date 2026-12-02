@@ -22,8 +22,6 @@ const MARKET_STYLE: Record<Agent["specialty"], { colors: string[]; detail: strin
   INDICES: { colors: ["#394e9a", "#465c9c", "#51418d"], detail: "#91a6ff", mark: "I" },
 };
 
-const SKIN = ["#f0c7a2", "#c98962", "#875b48", "#e2ae83"];
-const HAIR = ["#302728", "#76513c", "#1e252b", "#c5a15b", "#ab5346"];
 const PANTS = ["#263244", "#34313c", "#273a36", "#3b3546"];
 const MOVE_SPEED = 2.5;
 
@@ -48,76 +46,92 @@ function LowPolyAgent({ agent, rookie }: { agent: Agent; rookie: boolean }) {
   const state = STATE_STYLE[agent.state];
   const jacket = rookie ? "#7656a9" : market.colors[seed % market.colors.length];
   const detail = rookie ? "#e5c7ff" : market.detail;
-  const skin = SKIN[(seed >>> 4) % SKIN.length];
-  const hair = HAIR[(seed >>> 9) % HAIR.length];
   const pants = PANTS[(seed >>> 14) % PANTS.length];
-  const hairStyle = (seed >>> 19) % 3;
+  const headScale = 0.92 + ((seed >>> 19) % 4) * 0.045;
+  const antennaTilt = ((seed >>> 23) % 5 - 2) * 0.12;
 
   useFrame((frame) => {
     const t = frame.clock.elapsedTime;
     const walking = agent.activity === "WALKING" || agent.activity === "IN_ELEVATOR";
-    const sitting = agent.activity === "RESTING";
+    const sitting = agent.activity === "RESTING" || agent.activity === "WORKING";
     const working = agent.activity === "WORKING";
     const talking = agent.activity === "TALKING";
     const stride = walking ? Math.sin(t * 9 + (seed % 13)) * 0.55 : 0;
 
     if (leftLeg.current) leftLeg.current.rotation.x = sitting ? 1.05 : stride;
     if (rightLeg.current) rightLeg.current.rotation.x = sitting ? 1.05 : -stride;
-    if (leftArm.current) leftArm.current.rotation.x = working ? 0.9 : talking ? Math.sin(t * 5) * 0.65 : walking ? -stride * 0.8 : 0.05;
-    if (rightArm.current) rightArm.current.rotation.x = working ? 0.9 : talking ? -Math.sin(t * 5) * 0.65 : walking ? stride * 0.8 : 0.05;
+    const paused = agent.state === "PAUSED";
+    const cautious = agent.state === "CAUTIOUS";
+    if (leftArm.current) {
+      leftArm.current.rotation.x = paused ? -0.25 : cautious ? 0.25 : working ? 0.9 : talking ? Math.sin(t * 5) * 0.65 : walking ? -stride * 0.8 : 0.05;
+      leftArm.current.rotation.z = paused ? -0.5 : cautious ? -0.18 : 0;
+    }
+    if (rightArm.current) {
+      rightArm.current.rotation.x = paused ? -0.25 : cautious ? 0.25 : working ? 0.9 : talking ? -Math.sin(t * 5) * 0.65 : walking ? stride * 0.8 : 0.05;
+      rightArm.current.rotation.z = paused ? 0.5 : cautious ? 0.18 : 0;
+    }
     if (body.current) {
-      body.current.rotation.x = working ? -0.12 : talking ? Math.sin(t * 3) * 0.045 : 0;
-      body.current.rotation.z = agent.state === "CAUTIOUS" ? 0.06 : agent.state === "CONFIDENT" ? -0.04 : 0;
+      body.current.rotation.x = agent.state === "REVIEW" ? -0.16 : working ? -0.12 : talking ? Math.sin(t * 3) * 0.045 : 0;
+      body.current.rotation.z = cautious ? 0.06 : agent.state === "CONFIDENT" ? -0.04 : paused ? 0.12 : 0;
     }
   });
 
   return (
     <group ref={body} scale={rookie ? 0.96 : 1}>
-      {/* Faceted jacket and shirt: original primitives, tinted by market and stable agent identity. */}
+      {/* Rounded original robot shell. Market palette and silhouette variation identify each agent. */}
       <mesh position={[0, 0.02, 0]} castShadow>
-        <cylinderGeometry args={[0.18, 0.27, 0.54, 6, 1]} />
+        <capsuleGeometry args={[0.245, 0.35, 3, 6]} />
         <meshStandardMaterial color={jacket} roughness={0.86} />
       </mesh>
-      <mesh position={[0, 0.05, -0.145]}>
-        <coneGeometry args={[0.065, 0.34, 4]} />
-        <meshStandardMaterial color={detail} roughness={0.7} />
+      <mesh position={[0, 0.03, -0.238]}>
+        <boxGeometry args={[0.29, 0.18, 0.035]} />
+        <meshStandardMaterial color="#182a32" metalness={0.18} roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.03, -0.26]}>
+        <boxGeometry args={[0.22, 0.035, 0.018]} />
+        <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.48} />
       </mesh>
 
-      {/* Head, hair silhouette, eyes and specialty accessory. */}
-      <mesh position={[0, 0.48, 0]} castShadow>
-        <dodecahedronGeometry args={[0.22, 0]} />
-        <meshStandardMaterial color={skin} roughness={0.9} />
+      {/* Rounded robot head with luminous face screen, ear-caps and agent-specific antenna. */}
+      <mesh position={[0, 0.49, 0]} scale={[headScale, headScale, headScale]} castShadow>
+        <icosahedronGeometry args={[0.285, 1]} />
+        <meshStandardMaterial color={rookie ? "#c5b5d9" : "#bcc8cf"} roughness={0.56} metalness={0.16} />
       </mesh>
-      <mesh position={[0, 0.61, 0.015]} scale={hairStyle === 1 ? [1, 0.54, 1] : hairStyle === 2 ? [0.9, 0.65, 1] : [1.06, 0.43, 1.04]}>
-        <dodecahedronGeometry args={[0.205, 0]} />
-        <meshStandardMaterial color={hair} roughness={1} />
+      <mesh position={[0, 0.49, -0.255]} scale={[1.35, 0.68, 0.32]}>
+        <sphereGeometry args={[0.17, 7, 5]} />
+        <meshStandardMaterial color="#12212a" metalness={0.45} roughness={0.25} />
       </mesh>
-      <mesh position={[-0.07, 0.49, -0.187]}>
-        <sphereGeometry args={[0.025, 5, 4]} />
-        <meshStandardMaterial color="#18212a" />
+      <mesh position={[-0.065, 0.505, -0.302]}>
+        <sphereGeometry args={[0.031, 6, 5]} />
+        <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.8} />
       </mesh>
-      <mesh position={[0.07, 0.49, -0.187]}>
-        <sphereGeometry args={[0.025, 5, 4]} />
-        <meshStandardMaterial color="#18212a" />
+      <mesh position={[0.065, 0.505, -0.302]}>
+        <sphereGeometry args={[0.031, 6, 5]} />
+        <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.8} />
       </mesh>
-      {agent.specialty === "CRYPTO" && (
-        <mesh position={[0, 0.5, -0.2]} scale={[1.45, 0.42, 0.35]}>
-          <boxGeometry args={[0.2, 0.11, 0.08]} />
-          <meshStandardMaterial color={detail} metalness={0.55} roughness={0.28} />
+      <mesh position={[0, 0.445, -0.305]}>
+        <boxGeometry args={[0.07, 0.016, 0.012]} />
+        <meshStandardMaterial color="#84f1dd" emissive="#84f1dd" emissiveIntensity={0.45} />
+      </mesh>
+      {[-0.27, 0.27].map((x) => (
+        <mesh key={x} position={[x, 0.48, 0]}>
+          <sphereGeometry args={[0.075, 6, 5]} />
+          <meshStandardMaterial color={detail} metalness={0.45} roughness={0.35} />
         </mesh>
-      )}
-      {agent.specialty === "GOLD" && (
-        <mesh position={[0, 0.69, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <torusGeometry args={[0.17, 0.025, 4, 7, Math.PI]} />
-          <meshStandardMaterial color={detail} metalness={0.7} roughness={0.3} />
+      ))}
+      <group position={[0.02, 0.73, 0]} rotation={[0, 0, antennaTilt]}>
+        <mesh position={[0, 0.075, 0]}>
+          <cylinderGeometry args={[0.018, 0.024, 0.15, 5]} />
+          <meshStandardMaterial color="#778995" metalness={0.55} />
         </mesh>
-      )}
-      {agent.specialty === "FOREX" && (
-        <mesh position={[0, 0.78, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <coneGeometry args={[0.07, 0.22, 4]} />
-          <meshStandardMaterial color={detail} roughness={0.72} />
+        <mesh position={[0, 0.16, 0]}>
+          <icosahedronGeometry args={[0.045, 0]} />
+          <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.55} />
         </mesh>
-      )}
+      </group>
+      {agent.specialty === "CRYPTO" && <mesh position={[0, 0.79, 0]} rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[0.075, 0.018, 4, 6]} /><meshStandardMaterial color={detail} metalness={0.6} roughness={0.25} /></mesh>}
+      {agent.specialty === "GOLD" && <mesh position={[0, 0.15, -0.28]}><octahedronGeometry args={[0.09, 0]} /><meshStandardMaterial color={detail} metalness={0.72} roughness={0.3} /></mesh>}
+      {agent.specialty === "FOREX" && <mesh position={[0.2, 0.05, -0.16]} rotation={[0, 0, -0.25]}><torusGeometry args={[0.09, 0.027, 4, 7]} /><meshStandardMaterial color={detail} metalness={0.42} roughness={0.4} /></mesh>}
       {(agent.specialty === "INDICES" || agent.specialty === "STOCKS" || rookie) && (
         <mesh position={[0, 0.64, 0]}>
           <coneGeometry args={[0.16, 0.13, 5]} />
@@ -139,7 +153,7 @@ function LowPolyAgent({ agent, rookie }: { agent: Agent; rookie: boolean }) {
         </mesh>
         <mesh position={[0, -0.38, 0]}>
           <sphereGeometry args={[0.065, 5, 4]} />
-          <meshStandardMaterial color={skin} />
+          <meshStandardMaterial color="#8798a1" metalness={0.3} roughness={0.46} />
         </mesh>
       </group>
       <group ref={rightArm} position={[0.25, 0.2, 0]}>
@@ -149,7 +163,7 @@ function LowPolyAgent({ agent, rookie }: { agent: Agent; rookie: boolean }) {
         </mesh>
         <mesh position={[0, -0.38, 0]}>
           <sphereGeometry args={[0.065, 5, 4]} />
-          <meshStandardMaterial color={skin} />
+          <meshStandardMaterial color="#8798a1" metalness={0.3} roughness={0.46} />
         </mesh>
       </group>
       <mesh position={[0, -0.31, 0]}>
@@ -189,7 +203,10 @@ function LowPolyAgent({ agent, rookie }: { agent: Agent; rookie: boolean }) {
       <Text position={[-0.15, 0.12, -0.205]} fontSize={0.075} anchorX="center" anchorY="middle" color="#f4f1e9">
         {rookie ? "NEW" : market.mark}
       </Text>
-      <Text position={[0, 0.91, 0]} fontSize={0.1} anchorX="center" anchorY="middle" color={state.color} outlineColor="#10151b" outlineWidth={0.008}>
+      <Text position={[0, 1.14, 0]} fontSize={0.092} maxWidth={1.7} anchorX="center" anchorY="middle" color={state.color} outlineColor="#10151b" outlineWidth={0.009}>
+        {`${agent.name} · ${agent.sessionPnl}`}
+      </Text>
+      <Text position={[0, 0.88, 0]} fontSize={0.1} anchorX="center" anchorY="middle" color={state.color} outlineColor="#10151b" outlineWidth={0.008}>
         {state.mark}
       </Text>
     </group>
@@ -214,7 +231,8 @@ export function AgentAvatar({
     if (!group.current) return;
     const [tx, tyFloor, tz] = agentTargetPosition(agent, desksByFloor);
     const resting = agent.activity === "RESTING";
-    const ty = tyFloor + (resting ? 0.25 : 0.9);
+    const working = agent.activity === "WORKING";
+    const ty = tyFloor + (resting ? 0.25 : working ? 0.54 : 0.9);
     if (!initialized.current) {
       // New rookies walk from the elevator to their assigned desk on first arrival.
       if (rookie) group.current.position.set(ELEVATOR_LOCAL[0], floorY(agent.floor) + 0.9, ELEVATOR_LOCAL[2]);
@@ -223,7 +241,7 @@ export function AgentAvatar({
     }
     target.current.set(tx, ty, tz);
     group.current.position.lerp(target.current, Math.min(1, MOVE_SPEED * delta));
-    const heading = agent.activity === "AT_BOARD" ? Math.PI : 0;
+    const heading = 0; // Robot front faces -Z: both the rear-wall board and desk monitors sit there.
     group.current.rotation.y = THREE.MathUtils.damp(group.current.rotation.y, heading, 6, delta);
     if (resting) group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0.08, 6, delta);
     else group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0, 6, delta);

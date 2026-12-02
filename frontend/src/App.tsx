@@ -23,7 +23,7 @@ export default function App() {
   const globalPause = useOfficeStore((s) => s.globalPause);
 
   const [mode, setMode] = useState<CameraMode>("orbit");
-  const [floorIndex, setFloorIndex] = useState(0);
+  const [floorIndex, setFloorIndex] = useState(-1);
   const [followAgentId, setFollowAgentId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
 
@@ -32,10 +32,11 @@ export default function App() {
   return (
     <>
       <SceneErrorBoundary>
-        <Canvas camera={{ position: [10, 10, 14], fov: 50 }}>
+        <Canvas camera={{ position: [18, 20, 24], fov: 50 }}>
           <color attach="background" args={["#0d0d12"]} />
-          <ambientLight intensity={0.6} />
-          <directionalLight position={[8, 12, 6]} intensity={0.8} />
+          <hemisphereLight args={["#fff0d2", "#473624", 0.9]} />
+          <ambientLight intensity={0.8} />
+          <directionalLight position={[4, 18, 8]} intensity={1.2} />
           <Office
             onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })}
             onOpenTv={() => setPanel({ kind: "tv" })}

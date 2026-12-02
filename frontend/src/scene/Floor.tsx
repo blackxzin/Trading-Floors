@@ -1,7 +1,20 @@
 import { Text } from "@react-three/drei";
 import { Desk } from "./Desk";
-import { deskLocalPosition, ELEVATOR_LOCAL, TV_LOCAL, BOARD_LOCAL, SOFA_LOCAL } from "./layout";
+import { deskLocalPosition, ELEVATOR_LOCAL, BOARD_LOCAL } from "./layout";
 import type { Agent, Desk as DeskT } from "../api/types";
+
+const LEVEL_STYLE: Record<string, { floor: string; trim: string; glow: string }> = {
+  Laboratório: { floor: "#a18f74", trim: "#b79054", glow: "#ffd28a" },
+  "Mesa simulada": { floor: "#a49478", trim: "#b79054", glow: "#e7bd73" },
+  "Mesa Exness Demo": { floor: "#a08c70", trim: "#b79054", glow: "#ffd28a" },
+  "Mesa sênior": { floor: "#9e8974", trim: "#b79054", glow: "#f1bf86" },
+};
+
+const MARKET_BOARDS = [
+  { label: "CRYPTO", color: "#30bfc7" }, { label: "GOLD", color: "#d9ad51" },
+  { label: "SILVER", color: "#abb8c7" }, { label: "FOREX", color: "#63b987" },
+  { label: "STOCKS", color: "#ad8be0" }, { label: "INDICES", color: "#7996ee" },
+];
 
 // One office floor: a slab, the floor's real desks (from GET /snapshot), and clickable blocks for
 // the elevator, TV lounge, sofa and mural. Agent avatars are rendered at the Office level (they
@@ -12,7 +25,6 @@ export function Floor({
   desks,
   agentsByDesk,
   onOpenPc,
-  onOpenTv,
   onOpenBoard,
 }: {
   label: string;
@@ -23,12 +35,40 @@ export function Floor({
   onOpenTv: () => void;
   onOpenBoard: () => void;
 }) {
+  const style = LEVEL_STYLE[label] || LEVEL_STYLE.Laboratório;
   return (
     <group position={[0, y, 0]}>
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[10, 8]} />
-        <meshStandardMaterial color="#2b2b33" />
+        <meshStandardMaterial color={style.floor} roughness={0.9} />
       </mesh>
+      <pointLight position={[0, 2.8, 0]} color={style.glow} intensity={1.45} distance={14} decay={1.7} />
+
+      {[-4.72, 4.72].flatMap((x) => [-3.72, 3.72].map((z) => (
+        <group key={`${x}:${z}`} position={[x, 1.35, z]}>
+          <mesh castShadow><boxGeometry args={[0.2, 2.7, 0.2]} /><meshStandardMaterial color={style.trim} roughness={0.8} /></mesh>
+          <mesh position={[0, 1.37, 0]}><boxGeometry args={[0.38, 0.08, 0.38]} /><meshStandardMaterial color={style.glow} emissive={style.glow} emissiveIntensity={0.16} /></mesh>
+        </group>
+      )))}
+      <mesh position={[0, 0.08, 3.86]}><boxGeometry args={[9.4, 0.16, 0.12]} /><meshStandardMaterial color={style.trim} /></mesh>
+      <mesh position={[0, 0.72, 3.72]}>
+        <boxGeometry args={[9.2, 1.22, 0.045]} />
+        <meshPhysicalMaterial color="#a9d9e7" transparent opacity={0.17} roughness={0.18} metalness={0.12} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, 1.36, 3.72]}><boxGeometry args={[9.35, 0.055, 0.08]} /><meshStandardMaterial color={style.trim} metalness={0.58} roughness={0.35} /></mesh>
+      {[-3.15, 0, 3.15].map((x) => (
+        <mesh key={x} position={[x, 1.36, 3.72]}>
+          <boxGeometry args={[0.045, 1.28, 0.055]} />
+          <meshStandardMaterial color={style.trim} metalness={0.6} roughness={0.34} />
+        </mesh>
+      ))}
+      {[-3.2, 0, 3.2].map((x) => (
+        <mesh key={x} position={[x, 1.35, -3.8]}>
+          <boxGeometry args={[3.12, 2.65, 0.16]} />
+          <meshStandardMaterial color={x === 0 ? "#493526" : "#5b4030"} roughness={0.88} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.08, -3.86]}><boxGeometry args={[9.4, 0.16, 0.12]} /><meshStandardMaterial color={style.trim} /></mesh>
 
       {desks.map((desk, i) => (
         <Desk
@@ -39,40 +79,40 @@ export function Floor({
         />
       ))}
 
-      <mesh position={ELEVATOR_LOCAL}>
-        <boxGeometry args={[1, 2, 0.5]} />
-        <meshStandardMaterial color="#444" />
-      </mesh>
+      <group position={ELEVATOR_LOCAL} rotation={[0, Math.PI, 0]}>
+        <mesh position={[0, 1.05, 0]} castShadow><boxGeometry args={[1.22, 2.12, 0.62]} /><meshStandardMaterial color="#52606a" metalness={0.38} roughness={0.42} /></mesh>
+        <mesh position={[-0.255, 1.02, -0.325]}><boxGeometry args={[0.49, 1.82, 0.035]} /><meshStandardMaterial color="#9caab2" metalness={0.62} roughness={0.34} /></mesh>
+        <mesh position={[0.255, 1.02, -0.325]}><boxGeometry args={[0.49, 1.82, 0.035]} /><meshStandardMaterial color="#788994" metalness={0.62} roughness={0.34} /></mesh>
+        <mesh position={[0, 2.06, -0.34]}><boxGeometry args={[1.18, 0.07, 0.055]} /><meshStandardMaterial color={style.glow} emissive={style.glow} emissiveIntensity={0.65} /></mesh>
+        <mesh position={[0.72, 0.98, -0.08]}><boxGeometry args={[0.16, 0.48, 0.18]} /><meshStandardMaterial color="#27333a" /></mesh>
+        <Text position={[0.72, 1.12, -0.18]} fontSize={0.09} anchorX="center" anchorY="middle" color={style.glow}>
+          {label === "Laboratório" ? "L" : label === "Mesa simulada" ? "S" : label === "Mesa Exness Demo" ? "D" : "★"}
+        </Text>
+      </group>
 
-      <mesh position={SOFA_LOCAL} rotation={[0, Math.PI, 0]}>
-        <boxGeometry args={[1.1, 0.5, 0.5]} />
-        <meshStandardMaterial color="#6a4a4a" />
-      </mesh>
-
-      <mesh
-        position={TV_LOCAL}
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenTv();
-        }}
-      >
-        <boxGeometry args={[1.2, 0.7, 0.08]} />
-        <meshStandardMaterial color="#111" emissive="#223" emissiveIntensity={0.4} />
-      </mesh>
-
-      <mesh
-        position={BOARD_LOCAL}
+      <group
+        position={[3.18, BOARD_LOCAL[1] + 1.18, BOARD_LOCAL[2]]}
         onClick={(e) => {
           e.stopPropagation();
           onOpenBoard();
         }}
       >
-        <boxGeometry args={[1, 1.4, 0.05]} />
-        <meshStandardMaterial color="#8a7b5a" />
-      </mesh>
+        <mesh position={[0, 0, 0]} castShadow><boxGeometry args={[3.02, 1.62, 0.12]} /><meshStandardMaterial color="#463e35" roughness={0.92} /></mesh>
+        {MARKET_BOARDS.map((card, i) => {
+          const column = i % 3;
+          const row = Math.floor(i / 3);
+          return (
+            <group key={card.label} position={[-0.96 + column * 0.96, 0.35 - row * 0.66, 0.075]}>
+              <mesh><boxGeometry args={[0.82, 0.5, 0.035]} /><meshStandardMaterial color={card.color} roughness={0.9} /></mesh>
+              <mesh position={[0, -0.08, 0.024]}><boxGeometry args={[0.53, 0.035, 0.015]} /><meshStandardMaterial color="#fff0ce" /></mesh>
+              <Text position={[0, 0.12, 0.03]} fontSize={0.085} anchorX="center" anchorY="middle" color="#20242a">{card.label}</Text>
+            </group>
+          );
+        })}
+      </group>
 
-      <Text position={[-4.3, 0.1, 3.5]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.4} color="#ddd">
-        {label}
+      <Text position={[-3.95, 2.15, 3.5]} fontSize={0.25} anchorX="left" anchorY="middle" color="#f5f7fb" outlineColor="#172027" outlineWidth={0.008}>
+        {label.toUpperCase()}
       </Text>
     </group>
   );

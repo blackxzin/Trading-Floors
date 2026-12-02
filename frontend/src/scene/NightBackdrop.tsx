@@ -59,10 +59,20 @@ export function NightBackdrop({ topY }: { topY: number }) {
         <meshPhysicalMaterial color="#8fb4c8" transparent opacity={0.08} roughness={0.15} metalness={0.1} side={2} />
       </mesh>
       {Array.from({ length: Math.round(topY / FLOOR_HEIGHT) + 1 }, (_, i) => i * FLOOR_HEIGHT - 0.05).map((y) => (
-        <mesh key={y} position={[0, y, 0]}>
-          <boxGeometry args={[11.5, 0.1, 9.5]} />
-          <meshStandardMaterial color="#caa14b" metalness={0.7} roughness={0.3} />
-        </mesh>
+        <group key={y}>
+          {[-4, 4].map((z) => (
+            <mesh key={`z${z}`} position={[0, y, z]}>
+              <boxGeometry args={[10, 0.12, 0.16]} />
+              <meshStandardMaterial color="#caa14b" metalness={0.7} roughness={0.3} />
+            </mesh>
+          ))}
+          {[-5, 5].map((x) => (
+            <mesh key={`x${x}`} position={[x, y, 0]}>
+              <boxGeometry args={[0.16, 0.12, 8]} />
+              <meshStandardMaterial color="#caa14b" metalness={0.7} roughness={0.3} />
+            </mesh>
+          ))}
+        </group>
       ))}
     </group>
   );
