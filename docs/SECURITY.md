@@ -84,13 +84,33 @@ Um site aberto no navegador consegue falar com `localhost`.
 ### I. Dependências
 - Lockfiles commitados, versões fixas, `npm audit` e checagem de CVE Maven a cada fase; assets 3D com licença registrada.
 
+## Fase 2: notas de ameaça
+
+### J. Limite do adaptador LLM (detalha E1–E4, F1)
+- J1 DEVE: pacote próprio; recebe um DTO fechado e devolve só tipos fechados (resumo, fala, pesquisa, proposta de estratégia). Teste de dependência: não importa `broker`, `Risk`, `Store`, `Engine` nem configuração além da própria.
+- J2 DEVE: modo local determinístico é o padrão. Chave só em env; URL do provedor só da configuração (HTTPS ou loopback), sem seguir redirect; chave nunca em log, evento ou nota.
+- J3 DEVE: chamada fora do lock do motor e de transação, com timeout, limite de tamanho e teto de chamadas por sessão. Falha cai no modo local e não muda ordem, risco ou estado. A saída é gravada; restart e replay de evento não chamam de novo.
+- J4 DEVE (antecipação): contexto montado só com notícias e notas lidas pelo filtro de `conhecido_em`/sessão (`VaultService.read`, nunca leitura direta). Dados de avaliação não entram no prompt que desenha a estratégia.
+- J5 DEVE: saída é não confiável: schema, limites de tamanho e quantidade; referências e IDs de agente precisam existir e já ser conhecidos no `simTime`, senão são descartados. Gravação via `VaultService`; caminho, `autor`, `conhecido_em`, status e versão são do backend.
+- J6 DEVE: proposta de estratégia só tem parâmetros declarativos com faixa; vira versão nova imutável em `PROPOSED` e passa por teste. Não define volume acima do permitido, limite, estado, andar ou resultado de teste.
+- J7: nota do vault pode ter sido editada à mão: o novato a lê como dado; nada nela concede permissão.
+
+### K. Carteiras, estados, promoção e rebaixamento
+- K1 DEVE: limites e critérios só por configuração do backend, validada no start (sem negativo; soma das alocações e exposição dentro do teto global); nenhuma rota os altera.
+- K2 DEVE: fechamento de rodada, mudança de teto, de estado, promoção e rebaixamento são idempotentes por restrição única (restart ou evento repetido não reduz nem recupera duas vezes).
+- K3 DEVE: transições só por regra rastreável, com evento causador gravado; texto de chat, notícia ou LLM nunca dispara transição. `resume` não limpa revisão nem pausa por regra.
+- K4 DEVE: critérios de promoção calculados só do livro de ordens/execuções e testes do backend; lucro com violação de risco não promove.
+- K5 DEVE: validar volume mínimo, passo, margem, teto do agente e global antes do envio, também para `CONFIDENT` e sênior.
+
+Testes: LLM falso malicioso (pede ordem, limite, `../`, referência futura, saída gigante) não muda risco nem escapa do vault; rodada fechada duas vezes; 50→35→25→35→50 após restart.
+
 ## Revisão por fase
 
 | Fase | Cyber confere |
 |------|----------------|
 | 0 | Contrato: sem campo de segredo em evento; comandos com ID de idempotência; cliente não define risco (A4, B1, D1, D6, H1) |
 | 1 | A1, A2, A4, A5, F4, G1–G3, H1, I |
-| 2 | D1–D6, E1–E4, F1, G4 |
+| 2 | D1–D6, E1–E4, F1, G1–G4, H1, J1–J7, K1–K5 |
 | 3 | A3, B1–B7, C1–C6, D4, F2, F3 |
 | 4 | Varredura de segredos no histórico Git, dependências, README |
 
