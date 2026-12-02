@@ -570,11 +570,16 @@ class EngineTest {
 
     @Test
     void maxLossHitWhilePausedResumesInReview() {
-        Engine e = engine();
+        Model.Rules rules = new Model.Rules();
+        rules.maxLossPct = new BigDecimal("0.20"); // 10.00: reached by the open position before the round ends
+        Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(), rules);
         e.step(12);
+        assertEquals("NORMAL", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
         e.pauseAgent("agt_gold", null);
-        e.step(11); // the open position reaches the maximum loss while paused, before the round ends
+        e.step(11);
         assertEquals("PAUSED", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        assertTrue(new BigDecimal(budget(e, "agt_gold").get("lossUsed").asText()).compareTo(new BigDecimal("10.00")) >= 0);
         e.resumeAgent("agt_gold", null);
         assertEquals("REVIEW", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
     }
