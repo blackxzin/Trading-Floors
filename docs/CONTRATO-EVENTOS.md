@@ -1,4 +1,4 @@
-# Contrato de eventos e REST (v1.1)
+# Contrato de eventos e REST (v1.2)
 
 Status: **aprovado** pelo Deve Front end (revisão de `5f07a7a`); ajustes de segurança do Cyber aplicados em seguida. Dono: Dev beck end.
 O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca calcula estado de negócio.
@@ -174,6 +174,58 @@ depois, com Cyber e Deve beck end2.
   Reinício ou evento repetido não duplica personagem.
 - Eventos são gravados no PostgreSQL na mesma transação da mudança de estado e publicados depois do commit.
 - Fill: único por `(broker, fillId)`.
+
+## 8. Fase 2 — carteiras, rodadas, estados e promoção (v1.2, **proposta**, aguarda o Deve Front end)
+
+Só acrescenta campos e eventos. Valores abaixo são o padrão; todos configuráveis no backend.
+
+### Rodada
+O replay é dividido em rodadas. `Round {roundId, index, startTime, endTime, status: "OPEN"|"CLOSED"}`.
+| Evento | data |
+|---|---|
+| `ROUND_STARTED` | `{round}` |
+| `ROUND_FINISHED` | `{round, results: [{agentId, startBalance, endBalance, netPnl, fees, violations, approved, previousLimit, nextLimit}]}` |
+
+Rodada **aprovada**: houve ao menos uma operação ou análise registrada, nenhuma violação e perda menor que a máxima.
+Posições abertas são encerradas no fim da rodada.
+
+### Orçamento (por agente, dentro da conta demo única de US$ 1.800)
+`Budget {agentId, roundId, limit, effectiveLimit, balance, nextLimit?, maxLoss, lossUsed, marginUsed, approvedStreak}`
+- `balance` começa a rodada igual a `limit`; `effectiveLimit` = `limit` (metade se `CAUTIOUS`, 0 se `REVIEW`/`PAUSED`).
+- `maxLoss` = 30% do `limit`. Atingida: novas ordens recusadas com `MAX_LOSS`.
+- Escada de teto `[25, 35, 50]`. Demo: limite 50, termina com 35 → próximo teto **25**; cada sequência de
+  rodadas aprovadas sobe um degrau (25 → 35 → 50).
+- `BUDGET_CHANGED {budget, previousLimit, reasonCode, reason, causeEventId}`; `causeEventId` = evento que causou
+  (ordem executada ou `ROUND_FINISHED`). `reasonCode`: `ROUND_LOSS`, `ROUND_APPROVED`, `RULE_VIOLATION`, `DEMOTION`, `PROMOTION`.
+- `Account` ganha `allocations: [{agentId, limit, marginUsed, exposure}]`.
+- Novo código de rejeição: `MAX_LOSS`.
+
+### Estados (regra em `reasonCode`, histórico em `stateHistory`)
+`AGENT_STATE_CHANGED {from, to, reasonCode, reason, causeEventId}`
+| De → para | `reasonCode` | Quando |
+|---|---|---|
+| qualquer → `CAUTIOUS` | `ROUND_LOSS` | rodada terminou com perda ≥ 20% do limite |
+| qualquer → `REVIEW` | `MAX_LOSS`, `RULE_VIOLATION` | perda máxima atingida, ou ordem acima do teto/volume proibido |
+| `REVIEW` → `CAUTIOUS` | `REVIEW_DONE` | 1 rodada em revisão sem violação |
+| `CAUTIOUS` → `NORMAL` | `ROUND_APPROVED` | 1 rodada aprovada |
+| `NORMAL` → `CONFIDENT` | `STREAK` | 3 rodadas aprovadas seguidas com lucro (teto continua valendo) |
+| qualquer ↔ `PAUSED` | `MANUAL_PAUSE`, `MANUAL_RESUME` | comando do usuário |
+
+`REVIEW`: conversa e analisa, não abre posição (fechar é permitido). `PAUSED`: nenhuma ordem nova.
+`REVIEW_STARTED` / `REVIEW_FINISHED {reviewId, reason, outcome?, noteRef}`.
+
+### Promoção e rebaixamento
+Avaliada **só no fim da rodada** (uma vitória isolada não promove). Critérios (`Criterion.code`): `MIN_TRADES` (3),
+`NET_PNL` (> 0), `MAX_DRAWDOWN` (≤ 10), `CONSISTENCY` (2 rodadas aprovadas seguidas), `OUT_OF_SAMPLE` (teste
+aprovado), `RULES` (0 violações). `PROMOTION_EVALUATED` e `criteria` em `GET /agents/{id}` como hoje.
+Rebaixamento (acima do Lab): violação ou 2 rodadas reprovadas seguidas → `AGENT_DEMOTED {demotionId, fromFloor,
+toFloor, toDeskId?, reason}`. Lab sem mesa: `toFloor` = `fromFloor`, estado `REVIEW` e `Agent.awaitingLabSeat=true`.
+`Agent` ganha `awaitingLabSeat`.
+
+### Snapshot
+Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, promotion: [Criterion sem current/met]}`.
+`budgetHistory`: `{time, roundId, previousLimit, limit, reasonCode, reason, causeEventId}`.
+`stateHistory`: `{time, from, to, reasonCode, reason, causeEventId}`.
 
 ## 7. Segurança local (revisão do Cyber)
 
