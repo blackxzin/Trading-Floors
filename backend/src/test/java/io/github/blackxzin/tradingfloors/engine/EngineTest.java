@@ -257,6 +257,24 @@ class EngineTest {
     }
 
     @Test
+    void chartReturnsFillsThatMatchTheExecutionEvents() {
+        Engine e = engine();
+        e.step(18);
+        JsonNode fills = json(e.chart("agt_crypto", null)).get("fills");
+        List<JsonNode> executed = events(e, "ORDER_EXECUTED").stream()
+                .filter(x -> x.get("agentId").asText().equals("agt_crypto")).toList();
+        assertEquals(2, fills.size());
+        for (int i = 0; i < fills.size(); i++) {
+            JsonNode fill = fills.get(i);
+            for (String field : List.of("fillId", "price", "volume", "fee", "time")) {
+                assertEquals(executed.get(i).at("/data/fill/" + field).asText(), fill.get(field).asText(), field);
+            }
+            assertEquals(executed.get(i).at("/data/order/orderId").asText(), fill.get("orderId").asText());
+        }
+        assertNotEquals(fills.get(0).get("fillId"), fills.get(1).get("fillId"));
+    }
+
+    @Test
     void limitsAndPausesRejectOrders() {
         Engine e = engine();
         e.step(26);

@@ -111,7 +111,7 @@ Códigos de rejeição: `AGENT_PAUSED`, `AGENT_IN_REVIEW`, `GLOBAL_PAUSE`, `AGEN
 |---|---|
 | `/snapshot` | `{sessionId, lastSeq, replay, globalPause, account, brokers, desks, agents, portfolios, budgets, hypotheses, news (últimas 50), messages (últimas 50)}` |
 | `/agents/{id}` | `{agent, portfolio, budget, budgetHistory, stateHistory, criteria, orders, lastDecision, tests}` (painel do PC) |
-| `/agents/{id}/chart?symbol=` | `{bars, fills}` até `simTime` |
+| `/agents/{id}/chart?symbol=` | `{bars, fills: [{fillId, orderId, side, price, volume, fee, time}]}` até `simTime`; `fillId` igual ao de `ORDER_EXECUTED` |
 | `/news?before=&limit=` | `{items, nextBefore?}` |
 | `/hypotheses?market=` | `{items}` |
 | `/tests/{id}` , `/orders/{id}` | objeto |

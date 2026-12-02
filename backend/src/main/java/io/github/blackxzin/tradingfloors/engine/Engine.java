@@ -762,8 +762,12 @@ public class Engine {
         }
         String s = symbol == null ? a.symbol : symbol;
         List<Fixtures.Bar> bars = s == null ? List.of() : fixtures.barsUntil(s, world.simTime);
-        List<Order> fills = world.orders.stream().filter(o -> o.agentId.equals(id) && o.status.equals("FILLED")
-                && Objects.equals(o.symbol, s)).toList();
+        // one entry per execution, same fillId as in ORDER_EXECUTED (phase 1: one full fill per order)
+        List<Map<String, Object>> fills = world.orders.stream().filter(o -> o.agentId.equals(id)
+                        && o.status.equals("FILLED") && Objects.equals(o.symbol, s))
+                .map(o -> map("fillId", "fill_" + o.clientOrderId, "orderId", o.orderId, "side", o.side,
+                        "price", o.avgFillPrice, "volume", o.volume, "fee", o.fees, "time", o.updatedAt))
+                .toList();
         return store.json(map("bars", bars, "fills", fills));
     }
 
