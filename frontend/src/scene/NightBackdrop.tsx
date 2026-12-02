@@ -158,8 +158,8 @@ function CityLightsField() {
 // Grounds the distant skyline so it reads as sitting on the city, not floating in the sky.
 function DistantGround() {
   return (
-    <mesh position={[0, -0.6, -30]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[220, 90]} />
+    <mesh position={[0, -0.6, -45]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[220, 60]} />
       <meshBasicMaterial color="#06070d" />
     </mesh>
   );
