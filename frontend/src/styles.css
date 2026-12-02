@@ -43,6 +43,27 @@ canvas { display: block; }
 .hud-status { padding: 6px 10px; font-size: 12px; background: rgba(0,0,0,.5); border-radius: 6px; }
 .hud-pause { color: #ffcc00; }
 
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.live-status button {
+  font: inherit;
+  color: #f2f2f5;
+  background: rgba(0,0,0,.4);
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.live-badge { font-weight: 700; padding: 3px 7px; border-radius: 5px; letter-spacing: .04em; }
+.live-badge-live { background: #7a1f1f; color: #ffb3b3; }
+.live-badge-replay { background: #243044; color: #b9c7ea; }
+.live-broker { color: #c9c9d2; }
+
 .replay-controls, .camera-dock, .hud-buttons {
   display: flex;
   align-items: center;
@@ -127,6 +148,12 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 .call-text, .call-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-lines { padding-left: 24px; }
 .call-lines li { margin: 6px 0; }
+.chat-list { max-height: 55vh; overflow-y: auto; padding-right: 4px; }
+.chat-message { border-bottom: 1px solid rgba(255,255,255,.12); padding: 8px 0; }
+.chat-message header { font-size: 11px; color: #d9c9a2; }
+.chat-message time { display: block; opacity: .7; font-size: 10px; }
+.chat-message-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.chat-evidence { margin: 3px 0 0; padding-left: 18px; font-size: 11px; overflow-wrap: anywhere; }
 .panel-note-preview {
   background: rgba(0,0,0,.3);
   border: 1px solid rgba(255,255,255,.12);

@@ -12,6 +12,9 @@ import { AgentListPanel } from "./panels/AgentListPanel";
 import { CallPanel } from "./panels/CallPanel";
 import { CallsPanel } from "./panels/CallsPanel";
 import { WalletPanel } from "./panels/WalletPanel";
+import { ChatPanel } from "./panels/ChatPanel";
+import { ResearchPanel } from "./panels/ResearchPanel";
+import { LiveStatusBar } from "./hud/LiveStatusBar";
 import { useOfficeStore } from "./store/officeStore";
 
 // Accessible HTML dialogs stay outside the 3D canvas, including call history/details.
@@ -23,6 +26,8 @@ type Panel =
   | { kind: "call"; callId?: string }
   | { kind: "calls" }
   | { kind: "wallet" }
+  | { kind: "chat" }
+  | { kind: "research"; noteRef: string; title: string }
   | null;
 
 // Wires the 3D office to GET /snapshot + the WS events (store/officeStore.ts) and renders the
@@ -68,6 +73,7 @@ export default function App() {
           {loadError ? `offline: ${loadError} (retrying)` : connected ? "connected" : "connecting…"}
           {globalPause?.paused && <span className="hud-pause"> · trading paused{globalPause.reason ? `: ${globalPause.reason}` : ""}</span>}
         </div>
+        <LiveStatusBar />
         <ReplayControls />
         <CameraDock
           mode={mode}
@@ -91,10 +97,13 @@ export default function App() {
           <button type="button" onClick={() => setPanel({ kind: "wallet" })}>
             wallet
           </button>
+          <button type="button" onClick={() => setPanel({ kind: "chat" })}>
+            chat
+          </button>
         </div>
       </div>
 
-      {panel?.kind === "pc" && <PcPanel agentId={panel.agentId} onClose={() => setPanel(null)} />}
+      {panel?.kind === "pc" && <PcPanel agentId={panel.agentId} onOpenNote={(noteRef, title) => setPanel({ kind: "research", noteRef, title })} onClose={() => setPanel(null)} />}
       {panel?.kind === "tv" && <TvPanel onClose={() => setPanel(null)} />}
       {panel?.kind === "board" && <BoardPanel onClose={() => setPanel(null)} />}
       {panel?.kind === "agents" && (
@@ -112,6 +121,15 @@ export default function App() {
       {panel?.kind === "wallet" && (
         <WalletPanel onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })} onClose={() => setPanel(null)} />
       )}
+      {panel?.kind === "chat" && (
+        <ChatPanel
+          onOpenNote={(noteRef) => setPanel({ kind: "research", noteRef, title: "Evidence note" })}
+          onOpenCall={(callId) => setPanel({ kind: "call", callId })}
+          onOpenBoard={() => setPanel({ kind: "board" })}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel?.kind === "research" && <ResearchPanel noteRef={panel.noteRef} title={panel.title} onClose={() => setPanel(null)} />}
     </>
   );
 }

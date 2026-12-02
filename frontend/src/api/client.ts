@@ -82,4 +82,8 @@ export const api = {
   replayStep: (steps: number) => post("/replay/step", { steps }),
   replaySpeed: (speed: number) => post("/replay/speed", { speed }),
   replayRestart: () => post("/replay/restart"),
+
+  // Kill switch (section 5, Phase 1 contract — the manual control for GLOBAL_PAUSE_CHANGED).
+  tradingPause: (reason?: string) => post("/trading/pause", reason ? { reason } : {}),
+  tradingResume: (reason?: string) => post("/trading/resume", reason ? { reason } : {}),
 };
