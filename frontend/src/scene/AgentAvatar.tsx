@@ -225,6 +225,8 @@ export function AgentAvatar({
   const group = useRef<THREE.Group>(null);
   const initialized = useRef(false);
   const target = useRef(new THREE.Vector3());
+  const lastFloor = useRef<FloorId | null>(null);
+  const route = useRef<THREE.Vector3[]>([]);
   const rookie = isRookie(agent);
 
   useFrame((_frame, delta) => {
@@ -238,9 +240,29 @@ export function AgentAvatar({
       if (rookie) group.current.position.set(ELEVATOR_LOCAL[0], floorY(agent.floor) + 0.9, ELEVATOR_LOCAL[2]);
       else group.current.position.set(tx, ty, tz);
       initialized.current = true;
+      lastFloor.current = agent.floor;
     }
-    target.current.set(tx, ty, tz);
-    group.current.position.lerp(target.current, Math.min(1, MOVE_SPEED * delta));
+
+    // The backend emits IN_ELEVATOR, AGENT_PROMOTED and WORKING in one synchronous step, so the
+    // client never sees an intermediate "in the shaft" frame on its own. Queue a route through
+    // the elevator's x/z so a floor change rides the shaft instead of cutting diagonally through
+    // the floors between the old and new desk.
+    if (lastFloor.current !== null && lastFloor.current !== agent.floor) {
+      route.current = [
+        new THREE.Vector3(ELEVATOR_LOCAL[0], floorY(lastFloor.current) + 0.9, ELEVATOR_LOCAL[2]),
+        new THREE.Vector3(ELEVATOR_LOCAL[0], floorY(agent.floor) + 0.9, ELEVATOR_LOCAL[2]),
+      ];
+      lastFloor.current = agent.floor;
+    }
+
+    const waypoint = route.current[0];
+    if (waypoint) {
+      group.current.position.lerp(waypoint, Math.min(1, MOVE_SPEED * delta));
+      if (group.current.position.distanceTo(waypoint) < 0.08) route.current.shift();
+    } else {
+      target.current.set(tx, ty, tz);
+      group.current.position.lerp(target.current, Math.min(1, MOVE_SPEED * delta));
+    }
     const heading = 0; // Robot front faces -Z: both the rear-wall board and desk monitors sit there.
     group.current.rotation.y = THREE.MathUtils.damp(group.current.rotation.y, heading, 6, delta);
     if (resting) group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, 0.08, 6, delta);
