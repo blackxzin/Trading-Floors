@@ -84,6 +84,20 @@
    "key": "h_btc"
   },
   {
+   "step": 6,
+   "type": "call",
+   "agentId": "agt_crypto",
+   "key": "c_flow",
+   "toAgents": [
+    "agt_gold"
+   ],
+   "topic": {
+    "kind": "NEWS",
+    "id": "news_001"
+   },
+   "phone": "DESK"
+  },
+  {
    "step": 7,
    "type": "testEnd",
    "agentId": "agt_crypto",
@@ -94,6 +108,23 @@
    "type": "activity",
    "agentId": "agt_crypto",
    "activity": "WORKING"
+  },
+  {
+   "step": 8,
+   "type": "callEnd",
+   "agentId": "agt_crypto",
+   "key": "c_flow",
+   "summary": "Bia contou ao Otávio sobre o fluxo para bitcoin; ele prefere olhar o dólar.",
+   "lines": [
+    {
+     "agentId": "agt_crypto",
+     "text": "Viu a manchete do fluxo para bitcoin?"
+    },
+    {
+     "agentId": "agt_gold",
+     "text": "Vi. Para o ouro, o que me preocupa é o dólar."
+    }
+   ]
   },
   {
    "step": 9,
@@ -162,12 +193,48 @@
    "key": "h_btc"
   },
   {
+   "step": 23,
+   "type": "call",
+   "agentId": "agt_index",
+   "key": "c_jobs",
+   "toAgents": [
+    "agt_forex",
+    "agt_gold"
+   ],
+   "topic": {
+    "kind": "NEWS",
+    "id": "news_003"
+   },
+   "phone": "LOUNGE"
+  },
+  {
    "step": 26,
    "type": "open",
    "agentId": "agt_forex",
    "side": "BUY",
    "volume": "0.5",
    "reason": "Rompimento no euro"
+  },
+  {
+   "step": 26,
+   "type": "callEnd",
+   "agentId": "agt_index",
+   "key": "c_jobs",
+   "summary": "Caio, Lia e Otávio combinaram esperar os dados de emprego antes de mexer nos índices.",
+   "lines": [
+    {
+     "agentId": "agt_index",
+     "text": "Os índices estão parados esperando os dados de emprego."
+    },
+    {
+     "agentId": "agt_forex",
+     "text": "Então eu não aumentaria nada agora."
+    },
+    {
+     "agentId": "agt_gold",
+     "text": "Concordo em esperar."
+    }
+   ]
   },
   {
    "step": 28,
@@ -218,10 +285,41 @@
    "refs": []
   },
   {
+   "step": 57,
+   "type": "call",
+   "agentId": "agt_gold",
+   "key": "c_upstairs",
+   "toAgents": [
+    "agt_crypto"
+   ],
+   "topic": {
+    "kind": "NEWS",
+    "id": "news_004"
+   },
+   "phone": "LOUNGE"
+  },
+  {
    "step": 60,
    "type": "activity",
    "agentId": "agt_gold",
    "activity": "RESTING"
+  },
+  {
+   "step": 60,
+   "type": "callEnd",
+   "agentId": "agt_gold",
+   "key": "c_upstairs",
+   "summary": "Otávio ligou para a Bia, já no andar de cima, sobre a queda de prata e ouro.",
+   "lines": [
+    {
+     "agentId": "agt_gold",
+     "text": "A prata caiu junto com o ouro. Como você leu isso aí em cima?"
+    },
+    {
+     "agentId": "agt_crypto",
+     "text": "Eu registraria uma hipótese e testaria antes de operar."
+    }
+   ]
   }
  ]
 }

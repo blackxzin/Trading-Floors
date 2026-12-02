@@ -52,7 +52,8 @@ public final class Fixtures {
 
     public record Action(int step, String type, String agentId, String activity, String to, String text,
                          List<Model.Ref> refs, String key, String title, String idea, String why, String news,
-                         String side, BigDecimal volume, String reason) {
+                         String side, BigDecimal volume, String reason, List<String> toAgents, Model.Ref topic,
+                         String phone, String summary, List<Model.CallLine> lines) {
     }
 
     private record Script(List<AgentSeed> agents, List<Action> actions) {

@@ -273,6 +273,8 @@ public class Engine {
             case "testEnd" -> finishTest(a, x.key());
             case "open" -> open(a, x);
             case "close" -> close(a, x.reason());
+            case "call" -> startCall(a, x);
+            case "callEnd" -> endCall(x);
             default -> throw new IllegalStateException("Unknown fixture action " + x.type());
         }
     }
@@ -287,6 +289,79 @@ public class Engine {
         world.messages.add(m);
         emit("MESSAGE_POSTED", from.agentId, m.messageId(), map("message", m));
         diary(from, "Conversa: " + text);
+    }
+
+    // ------------------------------------------------------------------ phone calls (social only: no orders)
+
+    private Model.Call call(String callId) {
+        return world.calls.stream().filter(c -> c.callId.equals(callId)).findFirst().orElse(null);
+    }
+
+    private String callId(String key) {
+        return "call_" + world.sessionId.substring(4) + "_" + key;
+    }
+
+    private boolean onCall(String agentId) {
+        return world.calls.stream().anyMatch(c -> c.endedAt == null
+                && (c.fromAgentId.equals(agentId) || c.toAgentIds.contains(agentId)));
+    }
+
+    /** The topic as it can be referenced now, or null if it does not exist yet (no lookahead). */
+    private Ref topic(Ref raw) {
+        return switch (raw.kind()) {
+            case "NEWS" -> fixtures.newsUntil(world.simTime).stream().anyMatch(n -> n.newsId().equals(raw.id()))
+                    ? raw : null;
+            case "HYPOTHESIS" -> hypothesisByKey(raw.id()) == null ? null
+                    : new Ref("HYPOTHESIS", hypothesisByKey(raw.id()).hypothesisId);
+            default -> null;
+        };
+    }
+
+    /** Idempotent by callId: repeating the same action creates nothing. */
+    void startCall(Agent from, Fixtures.Action x) {
+        String id = callId(x.key());
+        Ref topic = topic(x.topic());
+        List<String> to = x.toAgents().stream()
+                .filter(t -> world.agent(t) != null && !t.equals(from.agentId) && !onCall(t)).distinct().toList();
+        if (call(id) != null || topic == null || to.isEmpty() || onCall(from.agentId)) {
+            return;
+        }
+        store.jdbc.update("INSERT INTO tf_call (call_id, session_id) VALUES (?, ?)", id, world.sessionId);
+        Model.Call c = new Model.Call();
+        c.callId = id;
+        c.fromAgentId = from.agentId;
+        c.toAgentIds = new ArrayList<>(to);
+        c.topic = topic;
+        c.fromPhone = x.phone();
+        c.startedAt = world.simTime;
+        world.calls.add(c);
+        emit("CALL_STARTED", from.agentId, id, map("callId", id, "fromAgentId", c.fromAgentId, "toAgentIds",
+                c.toAgentIds, "topic", topic, "fromPhone", c.fromPhone, "at", c.startedAt));
+        activity(from, "TALKING", to.get(0));
+        to.forEach(t -> activity(world.agent(t), "TALKING", from.agentId));
+    }
+
+    private void endCall(Fixtures.Action x) {
+        Model.Call c = call(callId(x.key()));
+        if (c == null || c.endedAt != null) {
+            return;
+        }
+        c.endedAt = world.simTime;
+        c.summary = x.summary();
+        c.lines = new ArrayList<>(x.lines());
+        c.outcomeRefs = new ArrayList<>(List.of(c.topic));
+        emit("CALL_ENDED", c.fromAgentId, c.callId, map("callId", c.callId, "summary", c.summary, "lines", c.lines,
+                "outcomeRefs", c.outcomeRefs, "at", c.endedAt));
+        Agent from = world.agent(c.fromAgentId);
+        message(from, c.toAgentIds.get(0), "Ligação: " + c.summary, List.of(c.topic, new Ref("CALL", c.callId)));
+        c.toAgentIds.forEach(t -> diary(world.agent(t), "Ligação de " + from.name + ": " + c.summary));
+        activity(from, "WORKING", null);
+        c.toAgentIds.forEach(t -> activity(world.agent(t), "WORKING", null));
+    }
+
+    public synchronized String callDetail(String id) {
+        Model.Call c = call(id);
+        return c == null ? null : store.json(c);
     }
 
     // ------------------------------------------------------------------ hypotheses and tests
@@ -737,7 +812,7 @@ public class Engine {
                 "desks", world.desks, "agents", world.agents, "portfolios", world.portfolios.values(),
                 "budgets", world.budgets.values(), "hypotheses", world.hypotheses,
                 "news", fixtures.newsUntil(world.simTime).stream().limit(50).toList(),
-                "messages", last(world.messages, 50))));
+                "messages", last(world.messages, 50), "calls", last(world.calls, 50))));
     }
 
     public synchronized String agentDetail(String id) {

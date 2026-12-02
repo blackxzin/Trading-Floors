@@ -34,6 +34,7 @@ public final class Model {
         public List<Hypothesis> hypotheses = new ArrayList<>();
         public List<TestRun> tests = new ArrayList<>();
         public List<Message> messages = new ArrayList<>();
+        public List<Call> calls = new ArrayList<>();
         public Map<String, AgentRecord> records = new LinkedHashMap<>();
         public Map<String, String> hypothesisKeys = new LinkedHashMap<>();
 
@@ -147,6 +148,23 @@ public final class Model {
 
     public record Message(String messageId, String fromAgentId, String toAgentId, String text, List<Ref> refs,
                           Instant time) {
+    }
+
+    public record CallLine(String agentId, String text) {
+    }
+
+    /** A phone call between agents: a social action only. {@code endedAt} is null while it is going on. */
+    public static final class Call {
+        public String callId;
+        public String fromAgentId;
+        public List<String> toAgentIds = new ArrayList<>();
+        public Ref topic;
+        public String fromPhone;
+        public Instant startedAt;
+        public Instant endedAt;
+        public String summary;
+        public List<CallLine> lines = new ArrayList<>();
+        public List<Ref> outcomeRefs = new ArrayList<>();
     }
 
     public static final class Hypothesis {

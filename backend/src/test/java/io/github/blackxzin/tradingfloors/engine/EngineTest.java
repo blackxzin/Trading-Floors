@@ -302,6 +302,51 @@ class EngineTest {
     }
 
     @Test
+    void callsHappenOnceWithoutLookaheadAndWithoutOrders() {
+        Engine e = engine();
+        e.step(5);
+        assertTrue(events(e, "CALL_STARTED").isEmpty());
+        assertEquals(0, json(e.snapshot()).get("calls").size());
+        e.step(1);
+        JsonNode open = json(e.snapshot()).at("/calls/0");
+        assertTrue(open.get("endedAt").isNull());
+        assertTrue(open.get("summary").isNull(), "summary is not known before the call ends");
+        String callId = open.get("callId").asText();
+
+        Engine restarted = engine();
+        restarted.step(1000);
+        assertEquals(3, events(restarted, "CALL_STARTED").size());
+        assertEquals(3, events(restarted, "CALL_ENDED").size());
+        assertEquals(1, events(restarted, "CALL_STARTED").stream()
+                .filter(x -> x.at("/data/callId").asText().equals(callId)).count());
+        JsonNode detail = json(restarted.callDetail(callId));
+        assertEquals("NEWS", detail.at("/topic/kind").asText());
+        assertEquals(2, detail.get("lines").size());
+        assertTrue(events(restarted, "MESSAGE_POSTED").stream().anyMatch(x -> x.toString().contains(callId)));
+        assertTrue(events(restarted).stream().filter(x -> x.get("type").asText().startsWith("ORDER_"))
+                .noneMatch(x -> x.toString().contains("call_")), "calls never create orders");
+        events(restarted, "CALL_STARTED").forEach(x -> {
+            JsonNode news = events(restarted, "NEWS_RECEIVED").stream()
+                    .filter(n -> n.at("/data/news/newsId").equals(x.at("/data/topic/id"))).findFirst().orElseThrow();
+            assertTrue(news.get("seq").asLong() < x.get("seq").asLong(), "topic published before the call");
+        });
+    }
+
+    @Test
+    void repeatedCallActionCreatesNothing() {
+        Engine e = engine();
+        e.step(6);
+        long seq = e.lastSeq();
+        Fixtures fixtures = Fixtures.load(FIXTURES, mapper);
+        Fixtures.Action again = fixtures.actionsAt(6).stream().filter(a -> a.type().equals("call")).findFirst().orElseThrow();
+        Model.Agent from = new Model.Agent();
+        from.agentId = again.agentId();
+        e.startCall(from, again);
+        assertEquals(seq, e.lastSeq());
+        assertEquals(1, json(e.snapshot()).get("calls").size());
+    }
+
+    @Test
     void limitsAndPausesRejectOrders() {
         Engine e = engine();
         e.step(26);

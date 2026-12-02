@@ -1,4 +1,4 @@
-# Contrato de eventos e REST (v1)
+# Contrato de eventos e REST (v1.1)
 
 Status: **aprovado** pelo Deve Front end (revisão de `5f07a7a`); ajustes de segurança do Cyber aplicados em seguida. Dono: Dev beck end.
 O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca calcula estado de negócio.
@@ -52,6 +52,8 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 | `PRICE_BAR` | `{symbol, market, time, open, high, low, close, volume?, feed}`; `time` = instante de **fechamento** da barra |
 | `NEWS_RECEIVED` | `{news: News}` |
 | `MESSAGE_POSTED` | `{message: Message}` |
+| `CALL_STARTED` | `{callId, fromAgentId, toAgentIds: [string], topic: Ref, fromPhone: "DESK"\|"LOUNGE", at}` (v1.1) |
+| `CALL_ENDED` | `{callId, summary, lines: [{agentId, text}], outcomeRefs: [Ref], at}` (v1.1) |
 | `HYPOTHESIS_CREATED` / `HYPOTHESIS_UPDATED` | `{hypothesis: Hypothesis}` |
 | `TEST_STARTED` | `{testId, hypothesisId, strategyId, strategyVersion}` |
 | `TEST_FINISHED` | `{test: TestRun}` |
@@ -81,8 +83,10 @@ Agent        {agentId, name, personality, specialty: Market, floor, deskId, stat
 Desk         {deskId, floor, index}                      // LAB: 4 mesas; demais: ver snapshot
 Replay       {sessionId, status: "PAUSED"|"RUNNING"|"FINISHED", simTime, speed, startTime, endTime}
 News         {newsId, headline, summary?, source, url?, publishedAt, updatedAt?, feed, markets: [Market]}
-Ref          {kind: "NEWS"|"CHART"|"ORDER"|"HYPOTHESIS"|"BACKTEST"|"NOTE", id}
+Ref          {kind: "NEWS"|"CHART"|"ORDER"|"HYPOTHESIS"|"BACKTEST"|"NOTE"|"CALL", id}
 Message      {messageId, fromAgentId, toAgentId?, text, refs: [Ref], time}
+Call         {callId, fromAgentId, toAgentIds, topic: Ref, fromPhone, startedAt, endedAt?, summary?,
+              lines: [{agentId, text}], outcomeRefs: [Ref]}   // endedAt null = em andamento
 Hypothesis   {hypothesisId, authorAgentId, market, title, status, evidence: [Ref], testIds: [string],
               noteRef, updatedAt}
 TestRun      {testId, hypothesisId, strategyId, strategyVersion, startedAt, finishedAt,
@@ -104,17 +108,24 @@ NoteRef      string = caminho relativo à pasta vault/ (ex.: "Pesquisas/hyp_01.m
 Códigos de rejeição: `AGENT_PAUSED`, `AGENT_IN_REVIEW`, `GLOBAL_PAUSE`, `AGENT_LIMIT`, `GLOBAL_LIMIT`, `MARGIN`,
 `VOLUME_MIN`, `VOLUME_STEP`, `SYMBOL_CONFLICT_NETTING`, `ACCOUNT_STATE_UNCERTAIN`, `REAL_ACCOUNT`, `DUPLICATE_ORDER`.
 
+### Ligações (v1.1)
+Ação social: nunca cria ordem nem muda risco. `callId` é único (evento repetido não cria outra ligação); um agente
+participa de uma ligação por vez. O assunto precisa já existir no horário simulado. Resumo e falas só chegam em
+`CALL_ENDED`; o resumo também vira `MESSAGE_POSTED` (ref `CALL`) e linha no diário dos participantes. Durante a
+ligação os participantes ficam `TALKING`. Ligar entre andares é normal. `summary` e `lines` são **texto não
+confiável**: renderizar só como texto.
+
 ## 5. REST
 
 ### Leitura
 | GET | Resposta |
 |---|---|
-| `/snapshot` | `{sessionId, lastSeq, replay, globalPause, account, brokers, desks, agents, portfolios, budgets, hypotheses, news (últimas 50), messages (últimas 50)}` |
+| `/snapshot` | `{sessionId, lastSeq, replay, globalPause, account, brokers, desks, agents, portfolios, budgets, hypotheses, news (últimas 50), messages (últimas 50), calls (últimas 50)}` |
 | `/agents/{id}` | `{agent, portfolio, budget, budgetHistory, stateHistory, criteria, orders, lastDecision, tests}` (painel do PC) |
 | `/agents/{id}/chart?symbol=` | `{bars, fills: [{fillId, orderId, side, price, volume, fee, time}]}` até `simTime`; `fillId` igual ao de `ORDER_EXECUTED` |
 | `/news?before=&limit=` | `{items, nextBefore?}` |
 | `/hypotheses?market=` | `{items}` |
-| `/tests/{id}` , `/orders/{id}` | objeto |
+| `/tests/{id}` , `/orders/{id}`, `/calls/{id}` | objeto |
 | `/notes?ref=<NoteRef>` | `{noteRef, frontmatter, markdown, obsidianUri}` |
 
 **Sem antecipação:** toda leitura e todo evento só incluem dados com `conhecido_em <= simTime`; uma atualização

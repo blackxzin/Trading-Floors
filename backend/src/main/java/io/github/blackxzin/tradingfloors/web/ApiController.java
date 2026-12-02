@@ -86,6 +86,11 @@ public class ApiController {
         return found(engine.order(id));
     }
 
+    @GetMapping("/calls/{id}")
+    ResponseEntity<String> call(@PathVariable String id) {
+        return found(engine.callDetail(id));
+    }
+
     @GetMapping("/notes")
     ResponseEntity<String> note(@RequestParam String ref) {
         var note = engine.note(ref);
