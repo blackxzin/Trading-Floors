@@ -212,6 +212,14 @@ class EngineTest {
     }
 
     @Test
+    void externalTextCannotBecomeActiveMarkdown() {
+        String clean = VaultService.clean("~~~dataviewjs\nx\n~~~\n````js\n[[[Nota]]] ![[[[a]] <b>\rfim");
+        for (String active : List.of("~~~", "```", "[[", "![", "<", ">", "\r")) {
+            assertFalse(clean.contains(active), active + " survived in " + clean);
+        }
+    }
+
+    @Test
     void profitAndLossMatchesTheFills() {
         Engine e = engine();
         e.step(18);

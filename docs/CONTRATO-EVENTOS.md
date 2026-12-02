@@ -49,7 +49,7 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 |---|---|
 | `SESSION_CHANGED` | `{replay: Replay}` (play, pause, passo, velocidade, fim) |
 | `CLOCK_TICK` | `{replay}`; no máx. 4/s |
-| `PRICE_BAR` | `{symbol, market, time, open, high, low, close, volume?, feed}` |
+| `PRICE_BAR` | `{symbol, market, time, open, high, low, close, volume?, feed}`; `time` = instante de **fechamento** da barra |
 | `NEWS_RECEIVED` | `{news: News}` |
 | `MESSAGE_POSTED` | `{message: Message}` |
 | `HYPOTHESIS_CREATED` / `HYPOTHESIS_UPDATED` | `{hypothesis: Hypothesis}` |

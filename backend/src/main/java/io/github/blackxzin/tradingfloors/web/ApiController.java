@@ -3,6 +3,7 @@ package io.github.blackxzin.tradingfloors.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.blackxzin.tradingfloors.engine.Engine;
+import io.github.blackxzin.tradingfloors.engine.InvalidRequest;
 import io.github.blackxzin.tradingfloors.engine.Store;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -65,7 +66,7 @@ public class ApiController {
     ResponseEntity<String> news(@RequestParam(required = false) Instant before,
             @RequestParam(defaultValue = "50") int limit) {
         if (limit < 1 || limit > 100) {
-            throw new IllegalArgumentException("limit deve ficar entre 1 e 100");
+            throw new InvalidRequest("limit deve ficar entre 1 e 100");
         }
         return body(200, engine.news(before, limit));
     }
@@ -154,7 +155,7 @@ public class ApiController {
     private static int integer(JsonNode in, String field) {
         JsonNode v = in.get(field);
         if (v == null || !v.isIntegralNumber() || !v.canConvertToInt()) {
-            throw new IllegalArgumentException("Campo inteiro obrigatório: " + field);
+            throw new InvalidRequest("Campo inteiro obrigatório: " + field);
         }
         return v.intValue();
     }
@@ -162,7 +163,7 @@ public class ApiController {
     private static String reason(JsonNode in) {
         String reason = in.path("reason").asText("");
         if (reason.length() > 500) {
-            throw new IllegalArgumentException("reason acima de 500 caracteres");
+            throw new InvalidRequest("reason acima de 500 caracteres");
         }
         return reason;
     }
@@ -187,10 +188,10 @@ public class ApiController {
         try {
             in = mapper.readTree(raw);
         } catch (IOException e) {
-            throw new IllegalArgumentException("JSON inválido");
+            throw new InvalidRequest("JSON inválido");
         }
         if (in == null || !in.isObject()) {
-            throw new IllegalArgumentException("O corpo deve ser um objeto JSON");
+            throw new InvalidRequest("O corpo deve ser um objeto JSON");
         }
         effect.accept(in);
         String response = engine.replay();

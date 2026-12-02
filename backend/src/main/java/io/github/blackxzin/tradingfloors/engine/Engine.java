@@ -205,7 +205,7 @@ public class Engine {
 
     public synchronized void speed(int speed) {
         if (!SPEEDS.contains(speed)) {
-            throw new IllegalArgumentException("speed deve ser um de " + SPEEDS);
+            throw new InvalidRequest("speed deve ser um de " + SPEEDS);
         }
         change(() -> {
             world.speed = speed;
@@ -215,7 +215,7 @@ public class Engine {
 
     public synchronized void step(int steps) {
         if (steps < 1 || steps > 1000) {
-            throw new IllegalArgumentException("steps deve ficar entre 1 e 1000");
+            throw new InvalidRequest("steps deve ficar entre 1 e 1000");
         }
         if (world.status.equals("FINISHED")) {
             return;

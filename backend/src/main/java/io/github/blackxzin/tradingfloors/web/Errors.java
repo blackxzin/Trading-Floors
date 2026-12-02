@@ -1,5 +1,6 @@
 package io.github.blackxzin.tradingfloors.web;
 
+import io.github.blackxzin.tradingfloors.engine.InvalidRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -23,10 +24,15 @@ class Errors {
         return problem(404, "NOT_FOUND", "Não encontrado.");
     }
 
-    // only messages written by this backend reach this exception type
+    @ExceptionHandler(InvalidRequest.class)
+    ResponseEntity<String> invalid(InvalidRequest e) {
+        return problem(400, "INVALID_REQUEST", e.getMessage());
+    }
+
+    // library messages are never echoed
     @ExceptionHandler(IllegalArgumentException.class)
-    ResponseEntity<String> invalid(IllegalArgumentException e) {
-        return problem(400, "INVALID_REQUEST", String.valueOf(e.getMessage()));
+    ResponseEntity<String> illegal() {
+        return problem(400, "INVALID_REQUEST", "Pedido inválido.");
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

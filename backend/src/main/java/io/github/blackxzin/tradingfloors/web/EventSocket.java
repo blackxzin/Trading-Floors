@@ -2,6 +2,7 @@ package io.github.blackxzin.tradingfloors.web;
 
 import io.github.blackxzin.tradingfloors.engine.Engine;
 import io.github.blackxzin.tradingfloors.engine.Store;
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,6 +20,8 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Server to client only: replay of missed events after {@code afterSeq}, then live. */
 @Configuration
@@ -43,12 +46,14 @@ public class EventSocket extends TextWebSocketHandler implements WebSocketConfig
     private final Store store;
     private final String[] origins;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
+    private final ExecutorService sender = Executors.newSingleThreadExecutor();
 
     public EventSocket(Engine engine, Store store, @Value("${trading.allowed-origins}") String[] origins) {
         this.engine = engine;
         this.store = store;
         this.origins = origins;
-        engine.subscribe(this::publish);
+        // a slow client must never block the engine lock: all socket writes happen on one other thread
+        engine.subscribe(events -> sender.execute(() -> publish(events)));
     }
 
     @Override
@@ -57,7 +62,7 @@ public class EventSocket extends TextWebSocketHandler implements WebSocketConfig
     }
 
     @Override
-    public void afterConnectionEstablished(WebSocketSession raw) throws IOException {
+    public void afterConnectionEstablished(WebSocketSession raw) {
         raw.setTextMessageSizeLimit(1024);
         var query = UriComponentsBuilder.fromUri(raw.getUri()).build().getQueryParams();
         String sessionId = query.getFirst("sessionId");
@@ -68,8 +73,16 @@ public class EventSocket extends TextWebSocketHandler implements WebSocketConfig
             after = -1;
         }
         WebSocketSession socket = new ConcurrentWebSocketSessionDecorator(raw, 5_000, 2 * 1024 * 1024);
-        // same lock as the engine: no event can be published between the backlog and the registration
-        synchronized (engine) {
+        long afterSeq = after;
+        sender.execute(() -> connect(raw.getId(), socket, sessionId, afterSeq));
+    }
+
+    /**
+     * Runs on the sender thread, in order with publications: whatever is committed before the query is in the
+     * backlog (and filtered out of later publications by seq); whatever comes after is published afterwards.
+     */
+    private void connect(String id, WebSocketSession socket, String sessionId, long after) {
+        try {
             if (!engine.sessionId().equals(sessionId) || after < 0 || after > engine.lastSeq()) {
                 socket.sendMessage(new TextMessage(RESYNC));
                 socket.close(CloseStatus.NORMAL);
@@ -80,8 +93,17 @@ public class EventSocket extends TextWebSocketHandler implements WebSocketConfig
                 socket.sendMessage(new TextMessage(e.envelope()));
                 client.lastSent = e.seq();
             }
-            clients.put(raw.getId(), client);
+            if (socket.isOpen()) {
+                clients.put(id, client);
+            }
+        } catch (IOException | RuntimeException e) {
+            clients.remove(id);
         }
+    }
+
+    @PreDestroy
+    void stop() {
+        sender.shutdownNow();
     }
 
     @Override

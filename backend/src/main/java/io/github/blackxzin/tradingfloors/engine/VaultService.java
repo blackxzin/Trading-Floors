@@ -60,8 +60,9 @@ public class VaultService {
         if (text == null) {
             return "";
         }
-        return text.replace("<", "‹").replace(">", "›").replace("![", "! [").replace("[[", "[ [")
-                .replace("```", "'''").replace("`=", "' =").replace("`$=", "' $=");
+        return text.replaceAll("\\r\\n?", "\n").replace("<", "‹").replace(">", "›").replace("![", "! [")
+                .replaceAll("\\[(?=\\[)", "[ ").replaceAll("`{3,}|~{3,}", "'''")
+                .replace("`=", "' =").replace("`$=", "' $=");
     }
 
     private static Yaml yaml() {
