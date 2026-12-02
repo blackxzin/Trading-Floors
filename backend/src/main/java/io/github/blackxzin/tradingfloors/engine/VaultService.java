@@ -99,6 +99,50 @@ public class VaultService {
         }
     }
 
+    private static final List<String> AREA_FOLDERS = List.of("Pesquisas", "Estrategias", "Noticias", "Revisoes");
+    private static final int MAX_SCANNED = 2_000;
+
+    /**
+     * History of a market for research, newest first, through the same filters as {@link #read}. Paths are found
+     * by the server, never given by the caller. Safe to feed strategy design: backtest notes are not listed and
+     * the "Resultado" section, which holds evaluation data, is cut off.
+     *
+     * @param market one of the contract markets, e.g. {@code CRYPTO}
+     * @param limit  clamped to 1..50
+     */
+    public List<Note> readArea(String market, Instant now, String sessionId, int limit) {
+        List<Note> found = new java.util.ArrayList<>();
+        int scanned = 0;
+        for (String folder : AREA_FOLDERS) {
+            Path base = root.resolve(folder);
+            if (!Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            try (var files = Files.walk(base, 4)) {
+                for (Path file : files.filter(f -> f.toString().endsWith(".md")).sorted().toList()) {
+                    if (++scanned > MAX_SCANNED) {
+                        break;
+                    }
+                    read(root.relativize(file).toString().replace('\\', '/'), now, sessionId)
+                            .filter(n -> market.equals(String.valueOf(n.frontmatter().get("mercado"))))
+                            .filter(n -> !"backtest".equals(n.frontmatter().get("tipo")))
+                            .ifPresent(n -> found.add(withoutResults(n)));
+                }
+            } catch (IOException | UncheckedIOException e) {
+                // an unreadable folder only means less history
+            }
+        }
+        found.sort(java.util.Comparator.comparing((Note n) -> Instant.parse(
+                String.valueOf(n.frontmatter().get("conhecido_em")))).reversed().thenComparing(Note::noteRef));
+        return List.copyOf(found.subList(0, Math.min(found.size(), Math.max(1, Math.min(limit, 50)))));
+    }
+
+    private static Note withoutResults(Note n) {
+        int at = n.markdown().indexOf("## Resultado");
+        return at < 0 ? n : new Note(n.noteRef(), n.frontmatter(), n.markdown().substring(0, at).strip(),
+                n.obsidianUri());
+    }
+
     /**
      * Note as visible at {@code now}: hidden without {@code conhecido_em}, before it, before its last
      * {@code atualizado_em}, or when it belongs to another replay session.

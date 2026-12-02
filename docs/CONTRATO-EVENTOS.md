@@ -249,6 +249,19 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
 `budgetHistory`: `{time, roundId, previousLimit, limit, reasonCode, reason, causeEventId}`.
 `stateHistory`: `{time, from, to, reasonCode, reason, causeEventId}`.
 
+## 9. Fronteira da camada de LLM (interna, sem rota HTTP)
+
+- O motor monta um **DTO imutável** (record) e só ele chega ao adaptador:
+  `LlmContext {sessionId, simTime, agentId, market, task, news: [{newsId, headline, summary?, source}],
+  notes: [{noteRef, markdown}]}`. Sem credenciais, ordens, orçamentos, regras, `Engine`, `Risk`, `Store` ou corretora.
+- `notes` vem de `VaultService.readArea(market, simTime, sessionId, limit)`: mesmos filtros de `read`, sem notas de
+  backtest nem a seção "Resultado" (dados de avaliação).
+- A resposta é um tipo fechado (resumo, fala, pesquisa ou proposta de estratégia) e é **não confiável**.
+- A chamada acontece **fora do lock do motor e de transação**, com timeout; falha cai no modo local.
+- Antes de gravar, o motor revalida: mesma `sessionId`, o agente existe, o `simTime` não recuou e toda referência
+  já era conhecida no `simTime` do contexto. Caminho, autor, `conhecido_em`, status e versão são do backend.
+- Estado: contrato definido; adaptador e ligação no motor **ainda não implementados**.
+
 ## 7. Segurança local (revisão do Cyber)
 
 Servidor escuta só em `127.0.0.1`. Valida o header `Host` (contra DNS rebinding) e **rejeita no servidor**

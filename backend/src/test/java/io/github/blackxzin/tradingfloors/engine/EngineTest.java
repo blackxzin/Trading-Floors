@@ -646,6 +646,28 @@ class EngineTest {
     }
 
     @Test
+    void areaHistoryUsesTheSameFiltersAndNeverExposesEvaluationResults() {
+        Engine e = engine();
+        e.step(8);
+        VaultService vault = new VaultService(vaultDir);
+        Instant now = Instant.parse(json(e.snapshot()).at("/replay/simTime").asText());
+        vault.write("Pesquisas/futura.md", java.util.Map.of("conhecido_em", "2026-01-05T20:00:00Z", "mercado", "CRYPTO"), "futuro");
+        vault.write("Pesquisas/sem_data.md", java.util.Map.of("mercado", "CRYPTO"), "sem data");
+        vault.write("Pesquisas/outra_sessao.md", java.util.Map.of("conhecido_em", "2026-01-05T13:00:00Z",
+                "mercado", "CRYPTO", "sessao", "ses_outra"), "outra");
+        vault.write("Pesquisas/manual.md", java.util.Map.of("conhecido_em", "2026-01-05T13:00:00Z", "mercado", "CRYPTO"),
+                "nota à mão");
+
+        List<VaultService.Note> history = vault.readArea("CRYPTO", now, e.sessionId(), 50);
+        assertEquals(2, history.size(), history.toString());
+        assertTrue(history.get(0).noteRef().startsWith("Pesquisas/" + e.sessionId() + "/"), "newest first");
+        assertEquals("Pesquisas/manual.md", history.get(1).noteRef());
+        assertTrue(history.stream().noneMatch(n -> n.markdown().contains("Avaliação: P&L")));
+        assertEquals(1, vault.readArea("CRYPTO", now, e.sessionId(), 1).size());
+        assertTrue(vault.readArea("GOLD", now, e.sessionId(), 50).isEmpty());
+    }
+
+    @Test
     void limitsAndPausesRejectOrders() {
         Engine e = engine();
         e.step(26);
