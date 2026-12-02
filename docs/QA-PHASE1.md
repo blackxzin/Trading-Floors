@@ -1,6 +1,6 @@
 # QA — Fase 1 local
 
-Base verificada: `4733fc5` (interface/arte) e `ff717ae` (regressão L07). Modo local, sem credenciais ou conexão externa. A captura 3D foi produzida pelo Deve front end 2 em navegador com WebGL; o navegador privado do QA não oferece WebGL2, então a interação 3D não foi repetida nele.
+Base verificada: `4733fc5` (interface/arte), `ff717ae` (regressão L07) e `25c4a87` (concorrência S04). Modo local, sem credenciais ou conexão externa. A captura 3D foi produzida pelo Deve front end 2 em navegador com WebGL; o navegador privado do QA não oferece WebGL2, então a interação 3D não foi repetida nele.
 
 | Caso | Resultado | Evidência / limite |
 | --- | --- | --- |
@@ -15,9 +15,9 @@ Base verificada: `4733fc5` (interface/arte) e `ff717ae` (regressão L07). Modo l
 | S01 | Passou | Testes e chamadas REST recusam Origin/Host inválidos, corpo/comando inválido e WS de origem estranha. |
 | S02 | Não aplicável ainda | Fase 1 não recebe credenciais; teste canário deve rodar quando existir conexão de corretora. |
 | S03 | Parcial | Teste unitário recusa `REAL` no risco/simulador. MT5/Binance reais e troca de conta pertencem à integração futura. |
-| S04 | Parcial | Limite global e promoção idempotente têm testes; corrida de duas ordens concorrentes no teto não foi injetada nesta fase. |
+| S04 | Passou no processo local | Testes com 8 ordens concorrentes de um agente e 4 agentes por 5 rodadas preservam os tetos individual e global; promoção idempotente testada. Não cobre múltiplas instâncias do backend. |
 | S05 | Parcial | Markdown/HTML externo sanitizado em teste. Feed XML externo e LLM não existem no fluxo local da fase 1. |
 | S06 | Passou | Testes de travessia, caminho absoluto, symlink e nota ativa; API não lê fora do vault. |
 | S07 | Passou no modo local | Testes e 97 snapshots não expõem dados futuros em REST/WS/vault/UI; prompt de LLM não existe na fase 1. |
 
-Verificação final: backend `./gradlew test --offline --rerun-tasks` (17/17), frontend `npm test` (41/41), `npm run build` (passou). O teste de SceneErrorBoundary imprime `no WebGL2` esperado no stderr e termina verde. O build avisa bundle acima de 500 KB; FPS não foi medido. O banco isolado `tradingfloors_qa` e `/tmp/tf-qa-vault` foram criados pelo QA e permanecem para retestes; os serviços de teste do QA foram parados.
+Verificação final: backend `./gradlew test --offline --rerun-tasks` (21/21), frontend `npm test` (41/41), `npm run build` (passou na base visual da fase 1). O teste de SceneErrorBoundary imprime `no WebGL2` esperado no stderr e termina verde. O build avisa bundle acima de 500 KB; FPS não foi medido. O banco isolado `tradingfloors_qa` e `/tmp/tf-qa-vault` foram criados pelo QA e permanecem para retestes; os serviços de teste do QA foram parados.
