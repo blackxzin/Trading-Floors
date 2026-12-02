@@ -156,7 +156,7 @@ class EngineTest {
             throw new IllegalStateException("simulated publish failure after commit");
         });
 
-        assertThrows(IllegalStateException.class, () -> e.step(52));
+        assertThrows(IllegalStateException.class, () -> e.step(72));
         long committedSeq = store().eventsAfter(sessionId, 0).getLast().seq();
         assertEquals(1, events(e, "AGENT_PROMOTED").size());
         assertEquals(1, events(e, "ROOKIE_JOINED").size());
@@ -383,7 +383,7 @@ class EngineTest {
                 && o.rejection.code().equals("AGENT_LIMIT")).count());
         JsonNode portfolio = json(e.agentDetail("agt_crypto")).get("portfolio");
         assertEquals(1, portfolio.get("positions").size());
-        assertTrue(new BigDecimal(portfolio.get("marginUsed").asText()).compareTo(Engine.AGENT_LIMIT) <= 0);
+        assertTrue(new BigDecimal(portfolio.get("marginUsed").asText()).compareTo(new BigDecimal("50.00")) <= 0);
     }
 
     @Test
@@ -408,9 +408,88 @@ class EngineTest {
                     && o.rejection.code().equals("GLOBAL_LIMIT")).count());
             assertEquals(2, events(e, "ORDER_EXECUTED").size());
             BigDecimal used = new BigDecimal(json(e.snapshot()).at("/account/marginUsed").asText());
-            assertTrue(used.compareTo(Engine.GLOBAL_LIMIT) <= 0, "margin " + used);
+            assertTrue(used.compareTo(new BigDecimal("300.00")) <= 0, "margin " + used);
             assertTrue(used.compareTo(new BigDecimal("200")) > 0, "two orders really are open: " + used);
         }
+    }
+
+    private JsonNode budget(Engine e, String agent) {
+        return json(e.agentDetail(agent)).get("budget");
+    }
+
+    /** Spec demo: 50 → ends at 35 → cap 25 → 35 → 50, every change with the event that caused it. */
+    @Test
+    void goldBudgetFallsAndRecoversAsRoundsAreApproved() {
+        Engine e = engine();
+        e.step(23);
+        assertEquals("50.00", budget(e, "agt_gold").get("limit").asText());
+        assertEquals("35.00", budget(e, "agt_gold").get("balance").asText());
+        assertEquals("REVIEW", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        assertEquals("0.00", budget(e, "agt_gold").get("effectiveLimit").asText());
+        e.step(1);
+        assertEquals("25.00", budget(e, "agt_gold").get("limit").asText());
+        e.step(24);
+        assertEquals("35.00", budget(e, "agt_gold").get("limit").asText());
+        assertEquals("CAUTIOUS", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        assertEquals("17.50", budget(e, "agt_gold").get("effectiveLimit").asText());
+        e.step(24);
+        assertEquals("50.00", budget(e, "agt_gold").get("limit").asText());
+        assertEquals("NORMAL", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+
+        JsonNode history = json(e.agentDetail("agt_gold")).get("budgetHistory");
+        List<String> limits = new ArrayList<>();
+        List<String> codes = new ArrayList<>();
+        history.forEach(h -> {
+            limits.add(h.get("limit").asText());
+            codes.add(h.get("reasonCode").asText());
+            String cause = h.get("causeEventId").asText();
+            assertTrue(events(e).stream().anyMatch(x -> x.get("eventId").asText().equals(cause)), cause);
+        });
+        assertEquals(List.of("25.00", "35.00", "50.00"), limits);
+        assertEquals(List.of("ROUND_LOSS", "ROUND_APPROVED", "ROUND_APPROVED"), codes);
+        assertEquals("1800.00", json(e.snapshot()).at("/account/initialBalance").asText());
+        assertEquals(json(e.snapshot()).get("agents").size(), json(e.snapshot()).at("/account/allocations").size());
+    }
+
+    @Test
+    void promotionOnlyAtRoundEndWithAllCriteria() {
+        Engine e = engine();
+        e.step(71);
+        assertTrue(events(e, "AGENT_PROMOTED").isEmpty(), "three wins are not enough before the round closes");
+        e.step(1);
+        assertEquals(1, events(e, "AGENT_PROMOTED").size());
+        JsonNode criteria = events(e, "PROMOTION_EVALUATED").stream()
+                .filter(x -> x.at("/data/eligible").asBoolean()).findFirst().orElseThrow().at("/data/criteria");
+        assertEquals(6, criteria.size());
+    }
+
+    @Test
+    void riskViolationPutsTheAgentInReviewAndBlocksPromotionAndNewPositions() {
+        Engine e = engine();
+        e.step(28);
+        assertEquals("REVIEW", json(e.agentDetail("agt_forex")).at("/agent/state").asText());
+        assertEquals("AGENT_IN_REVIEW", e.placeOrder("agt_forex", "BUY", new BigDecimal("0.01")).rejection.code());
+        e.step(1000);
+        assertTrue(events(e, "AGENT_PROMOTED").stream().noneMatch(x -> x.get("agentId").asText().equals("agt_forex")));
+        assertEquals("RULE_VIOLATION",
+                json(e.agentDetail("agt_forex")).at("/budgetHistory/0/reasonCode").asText());
+    }
+
+    @Test
+    void demotionWithFullLabWaitsInReviewAndHiresNobody() {
+        Engine e = engine();
+        e.step(80);
+        assertEquals("SIM_DESK", json(e.agentDetail("agt_crypto")).at("/agent/floor").asText());
+        assertEquals("REJECTED", e.placeOrder("agt_crypto", "BUY", BigDecimal.ONE).status);
+        e.step(16);
+        JsonNode agent = json(e.agentDetail("agt_crypto")).get("agent");
+        assertEquals("SIM_DESK", agent.get("floor").asText());
+        assertEquals("REVIEW", agent.get("state").asText());
+        assertTrue(agent.get("awaitingLabSeat").asBoolean());
+        assertEquals(1, events(e, "AGENT_DEMOTED").size());
+        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+        Engine restarted = engine();
+        assertTrue(json(restarted.agentDetail("agt_crypto")).at("/agent/awaitingLabSeat").asBoolean());
     }
 
     @Test

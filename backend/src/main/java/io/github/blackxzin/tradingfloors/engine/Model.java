@@ -15,7 +15,32 @@ public final class Model {
     private Model() {
     }
 
+    /** Configurable limits and thresholds; stored with the session so a restart keeps the same rules. */
+    public static final class Rules {
+        public BigDecimal initialLimit = new BigDecimal("50.00");
+        public BigDecimal globalLimit = new BigDecimal("300.00");
+        public List<BigDecimal> ladder = List.of(new BigDecimal("25.00"), new BigDecimal("35.00"),
+                new BigDecimal("50.00"));
+        public BigDecimal maxLossPct = new BigDecimal("0.30");
+        public BigDecimal lossPct = new BigDecimal("0.20");
+        public BigDecimal cautiousFactor = new BigDecimal("0.50");
+        public int roundSteps = 24;
+        public int minTrades = 3;
+        public BigDecimal maxDrawdown = new BigDecimal("10.00");
+        public int consistency = 2;
+        public int confidentStreak = 3;
+        public int demotionFailedRounds = 2;
+    }
+
+    public record Round(String roundId, int index, Instant startTime, Instant endTime, String status) {
+    }
+
+    public record Allocation(String agentId, BigDecimal limit, BigDecimal marginUsed, BigDecimal exposure) {
+    }
+
     public static final class World {
+        public Rules rules = new Rules();
+        public Round round;
         public String sessionId;
         public String status = "PAUSED";
         public int speed = 1;
@@ -76,6 +101,7 @@ public final class Model {
         public BigDecimal sessionPnl = new BigDecimal("0.00");
         public Instant joinedAt;
         public String noteRef;
+        public boolean awaitingLabSeat;
     }
 
     /** Private bookkeeping, shown only through the agent detail endpoint. */
@@ -84,6 +110,12 @@ public final class Model {
         public BigDecimal peakPnl = BigDecimal.ZERO;
         public BigDecimal maxDrawdown = BigDecimal.ZERO;
         public int violations;
+        public int roundViolations;
+        public boolean roundActivity;
+        public BigDecimal roundStartPnl = new BigDecimal("0.00");
+        public int failedStreak;
+        public int reviewSinceRound;
+        public String reviewId;
         public String lastDecision;
         public List<Map<String, Object>> stateHistory = new ArrayList<>();
         public List<Map<String, Object>> budgetHistory = new ArrayList<>();
@@ -116,6 +148,9 @@ public final class Model {
         public BigDecimal balance;
         public BigDecimal nextLimit;
         public BigDecimal maxLoss;
+        public BigDecimal effectiveLimit;
+        public BigDecimal lossUsed = new BigDecimal("0.00");
+        public int approvedStreak;
         public BigDecimal marginUsed = new BigDecimal("0.00");
     }
 

@@ -4,6 +4,8 @@ import io.github.blackxzin.tradingfloors.broker.BrokerAdapter;
 import io.github.blackxzin.tradingfloors.broker.BrokerAdapter.SymbolSpec;
 import io.github.blackxzin.tradingfloors.engine.Model.Agent;
 import io.github.blackxzin.tradingfloors.engine.Model.AgentRecord;
+import io.github.blackxzin.tradingfloors.engine.Model.Allocation;
+import io.github.blackxzin.tradingfloors.engine.Model.Round;
 import io.github.blackxzin.tradingfloors.engine.Model.Budget;
 import io.github.blackxzin.tradingfloors.engine.Model.Criterion;
 import io.github.blackxzin.tradingfloors.engine.Model.Desk;
@@ -40,11 +42,6 @@ public class Engine {
     public static final List<String> FLOORS = List.of("LAB", "SIM_DESK", "EXNESS_DEMO", "SENIOR");
     public static final List<Integer> SPEEDS = List.of(1, 2, 5, 10, 60);
     static final BigDecimal INITIAL_BALANCE = new BigDecimal("1800.00");
-    static final BigDecimal GLOBAL_LIMIT = new BigDecimal("300.00");
-    static final BigDecimal AGENT_LIMIT = new BigDecimal("50.00");
-    static final BigDecimal MAX_LOSS = new BigDecimal("15.00");
-    static final int MIN_TRADES = 3;
-    static final BigDecimal MAX_DRAWDOWN = new BigDecimal("10.00");
     private static final List<String> ROOKIE_PRIORITY =
             List.of("SILVER", "STOCKS", "CRYPTO", "GOLD", "FOREX", "INDICES");
     private static final Map<String, String> MARKET_FOLDER = Map.of("CRYPTO", "cripto", "GOLD", "ouro", "SILVER",
@@ -62,10 +59,17 @@ public class Engine {
     private final Map<String, SymbolSpec> symbols;
     private final List<Consumer<List<Published>>> listeners = new CopyOnWriteArrayList<>();
     private final List<Published> outbox = new ArrayList<>();
+    private final Model.Rules rules;
     private World world;
     private double accumulated;
 
     public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock) {
+        this(store, fixtures, vault, broker, clock, new Model.Rules());
+    }
+
+    public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock,
+            Model.Rules rules) {
+        this.rules = rules;
         this.store = store;
         this.fixtures = fixtures;
         this.vault = vault;
@@ -73,7 +77,8 @@ public class Engine {
         this.clock = clock;
         this.symbols = fixtures.symbols();
         world = store.latest().orElse(null);
-        if (world == null) {
+        // a session stored by an older version has no round: start a new one
+        if (world == null || world.round == null) {
             restart();
         } else if (world.status.equals("RUNNING")) {
             // a restarted server never resumes by itself
@@ -135,6 +140,8 @@ public class Engine {
             w.startTime = fixtures.startTime();
             w.endTime = fixtures.endTime();
             w.simTime = w.startTime;
+            w.rules = rules;
+            w.round = round(w, 1);
             for (String floor : FLOORS) {
                 for (int i = 0; i < 4; i++) {
                     Desk d = new Desk();
@@ -154,6 +161,12 @@ public class Engine {
         });
     }
 
+    private Round round(World w, int index) {
+        int from = (index - 1) * w.rules.roundSteps;
+        return new Round("round_" + index, index, fixtures.timeOfStep(from),
+                fixtures.timeOfStep(Math.min(from + w.rules.roundSteps, fixtures.totalSteps())), "OPEN");
+    }
+
     private Agent hire(String id, String name, String personality, String specialty, String symbol, String deskId) {
         Agent a = new Agent();
         a.agentId = id;
@@ -169,14 +182,14 @@ public class Engine {
         world.agents.add(a);
         Portfolio p = new Portfolio();
         p.agentId = id;
-        p.virtualBalance = AGENT_LIMIT;
+        p.virtualBalance = world.rules.initialLimit;
         world.portfolios.put(id, p);
         Budget b = new Budget();
         b.agentId = id;
-        b.roundId = "round_1";
-        b.limit = AGENT_LIMIT;
-        b.balance = AGENT_LIMIT;
-        b.maxLoss = MAX_LOSS;
+        b.roundId = world.round.roundId();
+        setLimit(b, world.rules.initialLimit);
+        b.balance = b.limit;
+        b.effectiveLimit = b.limit;
         world.budgets.put(id, b);
         world.records.put(id, new AgentRecord());
         vault.write(a.noteRef, frontmatter("agente_" + id, "agente", id, specialty, "backend"),
@@ -254,6 +267,12 @@ public class Engine {
         for (Fixtures.Action action : fixtures.actionsAt(world.step)) {
             apply(action);
         }
+        if (world.step % world.rules.roundSteps == 0 || world.step >= fixtures.totalSteps()) {
+            closeRound();
+            if (world.step < fixtures.totalSteps()) {
+                openRound();
+            }
+        }
         if (world.step >= fixtures.totalSteps()) {
             world.status = "FINISHED";
             emit("SESSION_CHANGED", null, null, map("replay", world.getReplay()));
@@ -287,6 +306,7 @@ public class Engine {
     private void message(Agent from, String to, String text, List<Ref> refs) {
         Message m = new Message(world.nextId("msg"), from.agentId, to, text, refs, world.simTime);
         world.messages.add(m);
+        world.records.get(from.agentId).roundActivity = true;
         emit("MESSAGE_POSTED", from.agentId, m.messageId(), map("message", m));
         diary(from, "Conversa: " + text);
     }
@@ -384,6 +404,7 @@ public class Engine {
         h.noteRef = "Pesquisas/" + world.sessionId + "/" + h.hypothesisId + ".md";
         h.updatedAt = world.simTime;
         world.hypotheses.add(h);
+        world.records.get(a.agentId).roundActivity = true;
         world.hypothesisKeys.put(x.key(), h.hypothesisId);
         writeHypothesisNote(h, x.idea(), x.why(), "Aguardando teste.");
         vault.append("Mercados/" + MARKET_FOLDER.get(a.specialty) + "/" + world.sessionId + ".md",
@@ -419,6 +440,7 @@ public class Engine {
         t.startedAt = world.simTime;
         t.noteRef = "Resultados/" + world.sessionId + "/" + t.testId + ".md";
         world.tests.add(t);
+        world.records.get(a.agentId).roundActivity = true;
         h.status = "TESTING";
         h.testIds.add(t.testId);
         h.updatedAt = world.simTime;
@@ -519,14 +541,23 @@ public class Engine {
         emit("ORDER_PROPOSED", a.agentId, o.orderId, map("order", o));
 
         AgentRecord record = world.records.get(a.agentId);
+        record.roundActivity = true;
         Model.Rejection rejection = Risk.check(world, a, symbols.get(symbol), volume, price, closing,
                 broker.status());
         if (rejection != null) {
             o.status = "REJECTED";
             o.rejection = rejection;
             record.lastDecision = "Ordem rejeitada: " + rejection.message();
-            emit("ORDER_REJECTED", a.agentId, o.orderId, map("order", o));
+            String rejected = emit("ORDER_REJECTED", a.agentId, o.orderId, map("order", o));
             diary(a, record.lastDecision);
+            // asking for more than approved is a violation; a second order while a position is open is not
+            boolean violation = rejection.code().startsWith("VOLUME_")
+                    || (rejection.code().equals("AGENT_LIMIT") && world.portfolios.get(a.agentId).positions.isEmpty());
+            if (violation && !closing) {
+                record.violations++;
+                record.roundViolations++;
+                review(a, "RULE_VIOLATION", rejection.message(), rejected);
+            }
             return o;
         }
         o.status = "SENT";
@@ -538,13 +569,13 @@ public class Engine {
         o.avgFillPrice = fill.price();
         o.fees = fill.fee();
         record.lastDecision = (closing ? "Fechou " : "Abriu ") + symbol + ": " + reason;
-        emit("ORDER_EXECUTED", a.agentId, o.orderId, map("order", o, "fill", fill));
-        book(a, o, fill, closing);
+        String executed = emit("ORDER_EXECUTED", a.agentId, o.orderId, map("order", o, "fill", fill));
+        book(a, o, fill, closing, executed);
         diary(a, record.lastDecision + " (preço " + fill.price().toPlainString() + ", custo " + fill.fee() + ")");
         return o;
     }
 
-    private void book(Agent a, Order o, BrokerAdapter.Fill fill, boolean closing) {
+    private void book(Agent a, Order o, BrokerAdapter.Fill fill, boolean closing, String causeEventId) {
         Portfolio p = world.portfolios.get(a.agentId);
         SymbolSpec spec = symbols.get(o.symbol);
         p.fees = p.fees.add(fill.fee());
@@ -567,6 +598,7 @@ public class Engine {
         if (closing) {
             afterClose(a);
         }
+        checkMaxLoss(a, causeEventId);
     }
 
     private void recompute(Agent a) {
@@ -581,11 +613,35 @@ public class Engine {
         }
         p.unrealizedPnl = unrealized;
         p.marginUsed = margin;
-        p.virtualBalance = AGENT_LIMIT.add(p.realizedPnl).subtract(p.fees);
         a.sessionPnl = p.realizedPnl.subtract(p.fees).add(unrealized);
         Budget b = world.budgets.get(a.agentId);
-        b.balance = p.virtualBalance;
+        b.balance = b.limit.add(a.sessionPnl).subtract(world.records.get(a.agentId).roundStartPnl);
+        b.lossUsed = b.limit.subtract(b.balance).max(new BigDecimal("0.00"));
         b.marginUsed = margin;
+        p.virtualBalance = b.balance;
+        effective(a);
+    }
+
+    private static void setLimit(Budget b, BigDecimal limit) {
+        b.limit = limit;
+    }
+
+    private void effective(Agent a) {
+        Budget b = world.budgets.get(a.agentId);
+        b.maxLoss = b.limit.multiply(world.rules.maxLossPct).setScale(2, RoundingMode.HALF_UP);
+        b.effectiveLimit = switch (a.state) {
+            case "PAUSED", "REVIEW" -> new BigDecimal("0.00");
+            case "CAUTIOUS" -> b.limit.multiply(world.rules.cautiousFactor).setScale(2, RoundingMode.DOWN);
+            default -> b.limit;
+        };
+    }
+
+    private void checkMaxLoss(Agent a, String causeEventId) {
+        Budget b = world.budgets.get(a.agentId);
+        if (b.lossUsed.compareTo(b.maxLoss) >= 0 && !a.state.equals("REVIEW") && !a.state.equals("PAUSED")) {
+            review(a, "MAX_LOSS", "Perda de " + b.lossUsed + " atingiu o máximo " + b.maxLoss + " da rodada.",
+                    causeEventId);
+        }
     }
 
     private void markToMarket() {
@@ -597,7 +653,8 @@ public class Engine {
             BigDecimal before = p.unrealizedPnl;
             recompute(a);
             if (before.compareTo(p.unrealizedPnl) != 0) {
-                emit("PORTFOLIO_CHANGED", a.agentId, null, map("account", account(), "portfolio", p));
+                String changed = emit("PORTFOLIO_CHANGED", a.agentId, null, map("account", account(), "portfolio", p));
+                checkMaxLoss(a, changed);
             }
         }
     }
@@ -608,21 +665,206 @@ public class Engine {
         r.closedTrades++;
         r.peakPnl = r.peakPnl.max(net);
         r.maxDrawdown = r.maxDrawdown.max(r.peakPnl.subtract(net));
-        if (net.compareTo(BigDecimal.ONE.negate()) < 0 && a.state.equals("NORMAL")) {
-            state(a, "CAUTIOUS", "SESSION_LOSS", "Perda acumulada de " + net + " na sessão; limites reduzidos.");
+    }
+
+    private void state(Agent a, String to, String code, String reason, String causeEventId) {
+        String from = a.state;
+        if (from.equals(to)) {
+            return;
         }
-        if (a.floor.equals("LAB")) {
-            evaluate(a);
+        a.state = to;
+        effective(a);
+        world.records.get(a.agentId).stateHistory.add(map("time", world.simTime, "from", from, "to", to,
+                "reasonCode", code, "reason", reason, "causeEventId", causeEventId));
+        emit("AGENT_STATE_CHANGED", a.agentId, null, map("from", from, "to", to, "reasonCode", code, "reason",
+                reason, "causeEventId", causeEventId));
+        diary(a, "Estado " + from + " → " + to + ": " + reason);
+    }
+
+    private void review(Agent a, String code, String reason, String causeEventId) {
+        AgentRecord r = world.records.get(a.agentId);
+        r.reviewSinceRound = world.round.index();
+        if (a.state.equals("REVIEW") || a.state.equals("PAUSED")) {
+            return;
+        }
+        r.reviewId = world.nextId("rev");
+        String note = "Revisoes/" + world.sessionId + "/" + r.reviewId + ".md";
+        Map<String, Object> front = frontmatter(r.reviewId, "revisao", a.agentId, a.specialty, "backend");
+        vault.write(note, front, "# Revisão " + r.reviewId + "\n\n" + VaultService.clean(reason) + "\n");
+        state(a, "REVIEW", code, reason, causeEventId);
+        emit("REVIEW_STARTED", a.agentId, r.reviewId, map("reviewId", r.reviewId, "reason", reason, "noteRef", note));
+    }
+
+    // ------------------------------------------------------------------ rounds
+
+    private record Outcome(Agent agent, BigDecimal startBalance, BigDecimal endBalance, BigDecimal netPnl,
+                           BigDecimal fees, boolean approved, boolean failedLoss, BigDecimal previousLimit,
+                           BigDecimal nextLimit) {
+    }
+
+    private BigDecimal rung(BigDecimal current) {
+        return world.rules.ladder.stream().filter(v -> v.compareTo(current) > 0).findFirst().orElse(current);
+    }
+
+    /** Closes positions, then caps, states, demotions and promotions. A round can only be closed once. */
+    private void closeRound() {
+        Round round = world.round;
+        if (round.status().equals("CLOSED")) {
+            return;
+        }
+        store.jdbc.update("INSERT INTO tf_round (session_id, round_index) VALUES (?, ?)", world.sessionId,
+                round.index());
+        for (Agent a : List.copyOf(world.agents)) {
+            if (!world.portfolios.get(a.agentId).positions.isEmpty()) {
+                close(a, "Fim da rodada");
+            }
+        }
+        world.round = new Round(round.roundId(), round.index(), round.startTime(), round.endTime(), "CLOSED");
+        List<Outcome> outcomes = new ArrayList<>();
+        for (Agent a : world.agents) {
+            AgentRecord r = world.records.get(a.agentId);
+            Budget b = world.budgets.get(a.agentId);
+            Portfolio p = world.portfolios.get(a.agentId);
+            BigDecimal net = a.sessionPnl.subtract(r.roundStartPnl);
+            boolean failedLoss = net.negate().compareTo(b.limit.multiply(world.rules.lossPct)) >= 0;
+            boolean approved = r.roundActivity && r.roundViolations == 0 && !failedLoss;
+            BigDecimal next = r.roundViolations > 0 || failedLoss ? world.rules.ladder.get(0)
+                    : approved ? rung(b.limit) : b.limit;
+            outcomes.add(new Outcome(a, b.limit, b.balance, net, p.fees, approved, failedLoss, b.limit, next));
+        }
+        String finished = emit("ROUND_FINISHED", null, round.roundId(), map("round", world.round, "results",
+                outcomes.stream().map(o -> map("agentId", o.agent().agentId, "startBalance", o.startBalance(),
+                        "endBalance", o.endBalance(), "netPnl", o.netPnl(), "fees", o.fees(), "violations",
+                        world.records.get(o.agent().agentId).roundViolations, "approved", o.approved(),
+                        "previousLimit", o.previousLimit(), "nextLimit", o.nextLimit())).toList()));
+        outcomes.forEach(o -> settle(o, finished));
+        for (Outcome o : outcomes) {
+            Agent a = o.agent();
+            AgentRecord r = world.records.get(a.agentId);
+            if (!a.floor.equals("LAB") && (r.roundViolations > 0
+                    || r.failedStreak >= world.rules.demotionFailedRounds || a.awaitingLabSeat)) {
+                demote(a, r.roundViolations > 0 ? "Violação de risco na rodada." : "Rodadas reprovadas seguidas.",
+                        finished);
+            } else if (a.floor.equals("LAB")) {
+                evaluate(a);
+            }
         }
     }
 
-    private void state(Agent a, String to, String code, String reason) {
-        String from = a.state;
-        a.state = to;
-        world.records.get(a.agentId).stateHistory.add(map("time", world.simTime, "from", from, "to", to,
-                "reasonCode", code, "reason", reason));
-        emit("AGENT_STATE_CHANGED", a.agentId, null, map("from", from, "to", to, "reasonCode", code, "reason", reason));
-        diary(a, "Estado " + from + " → " + to + ": " + reason);
+    private void settle(Outcome o, String finished) {
+        Agent a = o.agent();
+        AgentRecord r = world.records.get(a.agentId);
+        Budget b = world.budgets.get(a.agentId);
+        boolean failed = r.roundViolations > 0 || o.failedLoss();
+        if (failed) {
+            r.failedStreak++;
+            b.approvedStreak = 0;
+        } else if (o.approved()) {
+            r.failedStreak = 0;
+            b.approvedStreak++;
+        }
+        if (o.nextLimit().compareTo(b.limit) != 0) {
+            b.nextLimit = o.nextLimit();
+        }
+        // state rules; a manual pause is never changed by a rule
+        if (a.state.equals("PAUSED")) {
+            return;
+        }
+        if (a.state.equals("REVIEW")) {
+            if (r.reviewSinceRound < world.round.index() && r.roundViolations == 0 && !a.awaitingLabSeat) {
+                state(a, "CAUTIOUS", "REVIEW_DONE", "Revisão concluída sem nova violação.", finished);
+                String note = "Revisoes/" + world.sessionId + "/" + r.reviewId + ".md";
+                emit("REVIEW_FINISHED", a.agentId, r.reviewId, map("reviewId", r.reviewId, "reason",
+                        "Rodada em revisão sem violação.", "outcome", "CAUTIOUS", "noteRef", note));
+            }
+        } else if (o.failedLoss()) {
+            state(a, "CAUTIOUS", "ROUND_LOSS", "Rodada com perda de " + o.netPnl().negate() + ".", finished);
+        } else if (o.approved() && a.state.equals("CAUTIOUS")) {
+            state(a, "NORMAL", "ROUND_APPROVED", "Rodada aprovada.", finished);
+        } else if (o.approved() && a.state.equals("NORMAL") && b.approvedStreak >= world.rules.confidentStreak
+                && o.netPnl().signum() > 0) {
+            state(a, "CONFIDENT", "STREAK", b.approvedStreak + " rodadas aprovadas seguidas.", finished);
+        }
+    }
+
+    private void changeLimit(Agent a, BigDecimal limit, String code, String reason, String causeEventId) {
+        Budget b = world.budgets.get(a.agentId);
+        BigDecimal previous = b.limit;
+        if (previous.compareTo(limit) == 0) {
+            return;
+        }
+        setLimit(b, limit);
+        b.balance = limit;
+        b.lossUsed = new BigDecimal("0.00");
+        world.portfolios.get(a.agentId).virtualBalance = limit;
+        effective(a);
+        world.records.get(a.agentId).budgetHistory.add(map("time", world.simTime, "roundId", b.roundId,
+                "previousLimit", previous, "limit", limit, "reasonCode", code, "reason", reason,
+                "causeEventId", causeEventId));
+        emit("BUDGET_CHANGED", a.agentId, null, map("budget", b, "previousLimit", previous, "reasonCode", code,
+                "reason", reason, "causeEventId", causeEventId));
+        diary(a, "Teto " + previous + " → " + limit + ": " + reason);
+    }
+
+    /** New caps take effect when the next round opens, so the finished round still shows its closing balance. */
+    private void openRound() {
+        String cause = "round_" + world.round.index();
+        world.round = round(world, world.round.index() + 1);
+        String started = emit("ROUND_STARTED", null, world.round.roundId(), map("round", world.round));
+        for (Agent a : world.agents) {
+            AgentRecord r = world.records.get(a.agentId);
+            Budget b = world.budgets.get(a.agentId);
+            BigDecimal next = b.nextLimit;
+            String code = r.roundViolations > 0 ? "RULE_VIOLATION"
+                    : next != null && next.compareTo(b.limit) < 0 ? "ROUND_LOSS" : "ROUND_APPROVED";
+            String reason = code.equals("RULE_VIOLATION") ? "Violação de risco na rodada anterior (" + cause + ")."
+                    : code.equals("ROUND_LOSS") ? "Perda na rodada anterior (" + cause + ")."
+                    : "Rodada anterior aprovada (" + cause + ").";
+            r.roundViolations = 0;
+            r.roundActivity = false;
+            r.roundStartPnl = a.sessionPnl;
+            b.roundId = world.round.roundId();
+            b.nextLimit = null;
+            if (next != null) {
+                changeLimit(a, next, code, reason, started);
+            }
+            b.balance = b.limit;
+            b.lossUsed = new BigDecimal("0.00");
+            world.portfolios.get(a.agentId).virtualBalance = b.limit;
+            effective(a);
+        }
+    }
+
+    private void demote(Agent a, String reason, String causeEventId) {
+        int from = FLOORS.indexOf(a.floor);
+        if (from <= 0) {
+            return;
+        }
+        Desk seat = world.desks.stream().filter(d -> d.floor.equals("LAB")
+                && world.agents.stream().noneMatch(o -> o.deskId.equals(d.deskId))).findFirst().orElse(null);
+        if (seat == null && a.awaitingLabSeat) {
+            return;
+        }
+        String demotionId = world.nextId("dem");
+        String fromFloor = a.floor;
+        review(a, world.records.get(a.agentId).roundViolations > 0 ? "RULE_VIOLATION" : "ROUND_LOSS", reason,
+                causeEventId);
+        if (seat == null) {
+            a.awaitingLabSeat = true;
+        } else {
+            a.awaitingLabSeat = false;
+            activity(a, "IN_ELEVATOR", null);
+            a.floor = "LAB";
+            a.deskId = seat.deskId;
+        }
+        world.budgets.get(a.agentId).nextLimit = null;
+        changeLimit(a, world.rules.ladder.get(0), "DEMOTION", "Rebaixamento: teto no degrau mínimo.", causeEventId);
+        emit("AGENT_DEMOTED", a.agentId, demotionId, map("demotionId", demotionId, "fromFloor", fromFloor, "toFloor",
+                a.floor, "toDeskId", seat == null ? null : seat.deskId, "reason", reason));
+        if (seat != null) {
+            activity(a, "WORKING", null);
+        }
+        diary(a, seat == null ? "Rebaixamento: aguardando mesa no Laboratório, em revisão." : "Rebaixado ao Laboratório.");
     }
 
     // ------------------------------------------------------------------ promotion
@@ -631,14 +873,18 @@ public class Engine {
         AgentRecord r = world.records.get(a.agentId);
         Portfolio p = world.portfolios.get(a.agentId);
         BigDecimal net = p.realizedPnl.subtract(p.fees);
+        Model.Rules limits = world.rules;
+        int streak = world.budgets.get(a.agentId).approvedStreak;
         long passed = world.tests.stream().filter(t -> Boolean.TRUE.equals(t.passed)
                 && t.strategyId.equals(a.strategyId)).count();
         return List.of(
-                new Criterion("MIN_TRADES", "Operações encerradas", String.valueOf(MIN_TRADES),
-                        String.valueOf(r.closedTrades), r.closedTrades >= MIN_TRADES),
+                new Criterion("MIN_TRADES", "Operações encerradas", String.valueOf(limits.minTrades),
+                        String.valueOf(r.closedTrades), r.closedTrades >= limits.minTrades),
                 new Criterion("NET_PNL", "Resultado líquido positivo", "> 0.00", net.toPlainString(), net.signum() > 0),
-                new Criterion("MAX_DRAWDOWN", "Drawdown máximo", "<= " + MAX_DRAWDOWN,
-                        r.maxDrawdown.toPlainString(), r.maxDrawdown.compareTo(MAX_DRAWDOWN) <= 0),
+                new Criterion("MAX_DRAWDOWN", "Drawdown máximo", "<= " + limits.maxDrawdown,
+                        r.maxDrawdown.toPlainString(), r.maxDrawdown.compareTo(limits.maxDrawdown) <= 0),
+                new Criterion("CONSISTENCY", "Rodadas aprovadas seguidas", String.valueOf(limits.consistency),
+                        String.valueOf(streak), streak >= limits.consistency),
                 new Criterion("OUT_OF_SAMPLE", "Teste fora da amostra aprovado", "1", String.valueOf(passed), passed > 0),
                 new Criterion("RULES", "Violações de risco", "0", String.valueOf(r.violations), r.violations == 0));
     }
@@ -647,11 +893,10 @@ public class Engine {
         List<Criterion> criteria = criteria(a);
         world.records.get(a.agentId).criteria = new ArrayList<>(criteria);
         boolean eligible = criteria.stream().allMatch(Criterion::met);
-        String evaluationId = world.sessionId + ":" + a.agentId + ":" + a.floor + ":"
-                + world.records.get(a.agentId).closedTrades;
+        String evaluationId = world.sessionId + ":" + a.agentId + ":" + a.floor + ":" + world.round.roundId();
         emit("PROMOTION_EVALUATED", a.agentId, evaluationId, map("evaluationId", evaluationId, "targetFloor",
                 "SIM_DESK", "eligible", eligible, "criteria", criteria));
-        if (eligible) {
+        if (eligible && !a.state.equals("REVIEW") && !a.state.equals("PAUSED")) {
             applyPromotion(a, evaluationId);
         }
     }
@@ -720,7 +965,7 @@ public class Engine {
             return false;
         }
         if (!a.state.equals("PAUSED")) {
-            change(() -> state(a(agentId), "PAUSED", "MANUAL_PAUSE", reasonOr(reason, "Pausa manual.")));
+            change(() -> state(a(agentId), "PAUSED", "MANUAL_PAUSE", reasonOr(reason, "Pausa manual."), null));
         }
         return true;
     }
@@ -734,7 +979,7 @@ public class Engine {
         if (a.state.equals("PAUSED")) {
             List<Map<String, Object>> history = world.records.get(agentId).stateHistory;
             String previous = history.isEmpty() ? "NORMAL" : String.valueOf(history.get(history.size() - 1).get("from"));
-            change(() -> state(a(agentId), previous, "MANUAL_RESUME", reasonOr(reason, "Retomada manual.")));
+            change(() -> state(a(agentId), previous, "MANUAL_RESUME", reasonOr(reason, "Retomada manual."), null));
         }
         return true;
     }
@@ -801,9 +1046,13 @@ public class Engine {
         }
         BigDecimal allocated = world.budgets.values().stream().map(b -> b.limit).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal equity = balance.add(unrealized);
+        List<Allocation> allocations = world.budgets.values().stream().map(b -> new Allocation(b.agentId, b.limit,
+                b.marginUsed, world.portfolios.get(b.agentId).positions.stream()
+                        .map(x -> x.margin.multiply(BigDecimal.valueOf(symbols.get(x.symbol).leverage())))
+                        .reduce(new BigDecimal("0.00"), BigDecimal::add))).toList();
         return map("currency", "USD", "initialBalance", INITIAL_BALANCE, "balance", balance, "equity", equity,
                 "marginUsed", margin, "freeMargin", equity.subtract(margin), "aggregateExposure", exposure,
-                "globalLimit", GLOBAL_LIMIT, "allocatedLimits", allocated);
+                "globalLimit", world.rules.globalLimit, "allocatedLimits", allocated, "allocations", allocations);
     }
 
     private <T> T read(Supplier<T> supplier) {
@@ -819,6 +1068,7 @@ public class Engine {
         BrokerAdapter.Status s = broker.status();
         return read(() -> store.json(map("sessionId", world.sessionId, "lastSeq", world.lastSeq,
                 "replay", world.getReplay(), "globalPause", world.globalPause, "account", account(),
+                "round", world.round, "rules", rulesView(),
                 "brokers", List.of(map("broker", s.broker(), "connected", s.connected(), "accountMode",
                         s.accountMode(), "stateCertain", s.stateCertain(), "acceptingOrders", s.acceptingOrders(),
                         "message", s.message())),
@@ -826,6 +1076,18 @@ public class Engine {
                 "budgets", world.budgets.values(), "hypotheses", world.hypotheses,
                 "news", fixtures.newsUntil(world.simTime).stream().limit(50).toList(),
                 "messages", last(world.messages, 50), "calls", last(world.calls, 50))));
+    }
+
+    private Map<String, Object> rulesView() {
+        Model.Rules x = world.rules;
+        return map("globalLimit", x.globalLimit, "ladder", x.ladder, "maxLossPct", x.maxLossPct, "cautiousFactor",
+                x.cautiousFactor, "promotion", List.of(
+                        map("code", "MIN_TRADES", "required", String.valueOf(x.minTrades)),
+                        map("code", "NET_PNL", "required", "> 0.00"),
+                        map("code", "MAX_DRAWDOWN", "required", "<= " + x.maxDrawdown),
+                        map("code", "CONSISTENCY", "required", String.valueOf(x.consistency)),
+                        map("code", "OUT_OF_SAMPLE", "required", "1"),
+                        map("code", "RULES", "required", "0")));
     }
 
     public synchronized String agentDetail(String id) {

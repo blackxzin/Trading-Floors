@@ -29,7 +29,7 @@ post /replay/step '{"steps":10}'
 post /replay/restart '{}'
 ```
 
-Em 96 passos de 5 minutos: manchetes chegam, agentes conversam, hipóteses viram notas e backtests, o ouro perde e
+Em 96 passos de 5 minutos (4 rodadas de 24; o ouro perde na 1ª rodada, o teto cai de 50 para 25 e volta a 50): manchetes chegam, agentes conversam, hipóteses viram notas e backtests, o ouro perde e
 fica cauteloso, o forex tem ordem rejeitada por limite, o agente de cripto é promovido e entra um novato.
 
 ## Vault

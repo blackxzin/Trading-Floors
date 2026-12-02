@@ -38,10 +38,14 @@ public final class Risk {
         if (world.globalPause) {
             return no("GLOBAL_PAUSE", "Pausa global de novas ordens.");
         }
+        Model.Budget budget = world.budgets.get(agent.agentId);
+        if (!closing && budget.maxLoss != null && budget.lossUsed.compareTo(budget.maxLoss) >= 0) {
+            return no("MAX_LOSS", "Perda máxima da rodada (" + budget.maxLoss + ") atingida.");
+        }
         if (agent.state.equals("PAUSED")) {
             return no("AGENT_PAUSED", "Agente em pausa.");
         }
-        if (agent.state.equals("REVIEW")) {
+        if (!closing && agent.state.equals("REVIEW")) {
             return no("AGENT_IN_REVIEW", "Agente em revisão não envia ordens.");
         }
         if (spec == null || spec.volumeStep() == null || spec.volumeStep().signum() <= 0 || price == null
@@ -61,17 +65,23 @@ public final class Risk {
             return no("AGENT_LIMIT", "Já existe uma posição aberta para o agente.");
         }
         BigDecimal needed = margin(spec, volume, price);
-        BigDecimal limit = world.budgets.get(agent.agentId).limit;
+        BigDecimal limit = budget.limit;
         if (agent.state.equals("CAUTIOUS")) {
-            limit = limit.divide(new BigDecimal("2"), 2, RoundingMode.DOWN);
+            limit = limit.multiply(world.rules.cautiousFactor).setScale(2, RoundingMode.DOWN);
         }
         if (needed.compareTo(limit) > 0) {
             return no("AGENT_LIMIT", "Margem " + needed + " acima do limite do agente " + limit + ".");
         }
         BigDecimal used = world.portfolios.values().stream().map(p -> p.marginUsed)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (used.add(needed).compareTo(Engine.GLOBAL_LIMIT) > 0) {
-            return no("GLOBAL_LIMIT", "Margem agregada passaria do limite global " + Engine.GLOBAL_LIMIT + ".");
+        if (used.add(needed).compareTo(world.rules.globalLimit) > 0) {
+            return no("GLOBAL_LIMIT", "Margem agregada passaria do limite global " + world.rules.globalLimit + ".");
+        }
+        BigDecimal equity = world.portfolios.values().stream()
+                .map(p -> p.realizedPnl.subtract(p.fees).add(p.unrealizedPnl))
+                .reduce(Engine.INITIAL_BALANCE, BigDecimal::add);
+        if (used.add(needed).compareTo(equity) > 0) {
+            return no("MARGIN", "Margem livre da conta insuficiente.");
         }
         return null;
     }

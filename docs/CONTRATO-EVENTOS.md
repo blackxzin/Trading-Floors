@@ -175,9 +175,10 @@ depois, com Cyber e Deve beck end2.
 - Eventos são gravados no PostgreSQL na mesma transação da mudança de estado e publicados depois do commit.
 - Fill: único por `(broker, fillId)`.
 
-## 8. Fase 2 — carteiras, rodadas, estados e promoção (v1.2, **proposta**, aguarda o Deve Front end)
+## 8. Fase 2 — carteiras, rodadas, estados e promoção (v1.2, **aprovado** pelo Deve Front end; implementado)
 
-Só acrescenta campos e eventos. Valores abaixo são o padrão; todos configuráveis no backend.
+Só acrescenta campos e eventos. Valores abaixo são o padrão, configuráveis no backend (`Model.Rules`, gravadas com a
+sessão). Demo: 96 passos = 4 rodadas de 24; o novo teto vale quando a rodada seguinte abre; promoção no passo 72.
 
 ### Rodada
 O replay é dividido em rodadas. `Round {roundId, index, startTime, endTime, status: "OPEN"|"CLOSED"}`.

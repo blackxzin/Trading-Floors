@@ -136,6 +136,14 @@
    "key": "h_btc"
   },
   {
+   "step": 9,
+   "type": "open",
+   "agentId": "agt_gold",
+   "side": "BUY",
+   "volume": "0.01",
+   "reason": "Operação de treino: aposta no repique"
+  },
+  {
    "step": 10,
    "type": "message",
    "agentId": "agt_gold",
@@ -170,27 +178,16 @@
    "key": "h_xau"
   },
   {
-   "step": 16,
-   "type": "open",
-   "agentId": "agt_gold",
-   "side": "BUY",
-   "volume": "0.01",
-   "reason": "Operação de treino: aposta no repique"
-  },
-  {
    "step": 18,
    "type": "close",
    "agentId": "agt_crypto",
-   "reason": "Alvo da sessão atingido"
+   "reason": "Alvo atingido"
   },
   {
-   "step": 22,
-   "type": "open",
-   "agentId": "agt_crypto",
-   "side": "BUY",
-   "volume": "0.002",
-   "reason": "Nova perna de alta",
-   "key": "h_btc"
+   "step": 20,
+   "type": "close",
+   "agentId": "agt_gold",
+   "reason": "Repique não veio; saída por stop"
   },
   {
    "step": 23,
@@ -244,16 +241,20 @@
    "refs": []
   },
   {
-   "step": 32,
-   "type": "close",
-   "agentId": "agt_gold",
-   "reason": "Repique não veio; saída por stop"
+   "step": 28,
+   "type": "open",
+   "agentId": "agt_crypto",
+   "side": "BUY",
+   "volume": "0.002",
+   "reason": "Nova perna de alta",
+   "key": "h_btc"
   },
   {
    "step": 34,
-   "type": "close",
-   "agentId": "agt_crypto",
-   "reason": "Realização"
+   "type": "message",
+   "agentId": "agt_gold",
+   "text": "Em revisão: reli a operação do ouro. Entrei sem hipótese validada.",
+   "refs": []
   },
   {
    "step": 36,
@@ -262,7 +263,13 @@
    "activity": "WATCHING_TV"
   },
   {
-   "step": 38,
+   "step": 40,
+   "type": "close",
+   "agentId": "agt_crypto",
+   "reason": "Alvo atingido"
+  },
+  {
+   "step": 52,
    "type": "open",
    "agentId": "agt_crypto",
    "side": "BUY",
@@ -271,13 +278,26 @@
    "key": "h_btc"
   },
   {
-   "step": 52,
-   "type": "close",
-   "agentId": "agt_crypto",
-   "reason": "Fechamento da terceira operação"
+   "step": 58,
+   "type": "message",
+   "agentId": "agt_gold",
+   "text": "Com teto menor, vou testar antes de voltar a operar.",
+   "refs": []
   },
   {
-   "step": 56,
+   "step": 60,
+   "type": "activity",
+   "agentId": "agt_gold",
+   "activity": "RESTING"
+  },
+  {
+   "step": 64,
+   "type": "close",
+   "agentId": "agt_crypto",
+   "reason": "Alvo atingido"
+  },
+  {
+   "step": 74,
    "type": "message",
    "agentId": "agt_index",
    "text": "Parabéns pela promoção. Vou ficar de olho nos índices.",
@@ -285,7 +305,7 @@
    "refs": []
   },
   {
-   "step": 57,
+   "step": 75,
    "type": "call",
    "agentId": "agt_gold",
    "key": "c_upstairs",
@@ -299,13 +319,7 @@
    "phone": "LOUNGE"
   },
   {
-   "step": 60,
-   "type": "activity",
-   "agentId": "agt_gold",
-   "activity": "RESTING"
-  },
-  {
-   "step": 60,
+   "step": 78,
    "type": "callEnd",
    "agentId": "agt_gold",
    "key": "c_upstairs",
