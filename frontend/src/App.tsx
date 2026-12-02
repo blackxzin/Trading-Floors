@@ -11,6 +11,7 @@ import { BoardPanel } from "./panels/BoardPanel";
 import { AgentListPanel } from "./panels/AgentListPanel";
 import { CallPanel } from "./panels/CallPanel";
 import { CallsPanel } from "./panels/CallsPanel";
+import { WalletPanel } from "./panels/WalletPanel";
 import { useOfficeStore } from "./store/officeStore";
 
 // Accessible HTML dialogs stay outside the 3D canvas, including call history/details.
@@ -21,6 +22,7 @@ type Panel =
   | { kind: "agents" }
   | { kind: "call"; callId?: string }
   | { kind: "calls" }
+  | { kind: "wallet" }
   | null;
 
 // Wires the 3D office to GET /snapshot + the WS events (store/officeStore.ts) and renders the
@@ -86,6 +88,9 @@ export default function App() {
           <button type="button" onClick={() => setPanel({ kind: "calls" })}>
             calls
           </button>
+          <button type="button" onClick={() => setPanel({ kind: "wallet" })}>
+            wallet
+          </button>
         </div>
       </div>
 
@@ -103,6 +108,9 @@ export default function App() {
       )}
       {panel?.kind === "call" && !panel.callId && (
         <CallsPanel onOpenCall={(callId) => setPanel({ kind: "call", callId })} onClose={() => setPanel(null)} />
+      )}
+      {panel?.kind === "wallet" && (
+        <WalletPanel onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })} onClose={() => setPanel(null)} />
       )}
     </>
   );
