@@ -117,11 +117,17 @@ Códigos de rejeição: `AGENT_PAUSED`, `AGENT_IN_REVIEW`, `GLOBAL_PAUSE`, `AGEN
 | `/tests/{id}` , `/orders/{id}` | objeto |
 | `/notes?ref=<NoteRef>` | `{noteRef, frontmatter, markdown, obsidianUri}` |
 
-**Sem antecipação:** toda leitura e todo evento só incluem dados com `conhecido_em <= simTime`.
+**Sem antecipação:** toda leitura e todo evento só incluem dados com `conhecido_em <= simTime`; uma atualização
+de notícia só aparece a partir de `updatedAt`.
+`/notes` aplica a mesma regra (nota sem `conhecido_em` fica oculta; oculta ou inexistente → `404`) e só serve
+arquivos `.md`, com caminho normalizado dentro de `vault/` e sem links simbólicos.
 
 ### Comandos
-Todo `POST` exige o header `Idempotency-Key`. Repetir a chave devolve a mesma resposta sem repetir o efeito;
+Todo `POST` exige `Content-Type: application/json` (senão `415`) e o header `Idempotency-Key`. Repetir a chave devolve a mesma resposta sem repetir o efeito;
 mesma chave com corpo diferente → `409`.
+Limites: corpo até 16 KiB (`413`); `reason` até 500 caracteres; `steps` de 1 a 1000; `limit` de `/news` até 100.
+Um token local de autenticação para escritas fica reservado (desenho na fase 3). Na fase 3, o registro de
+idempotência não guarda corpo com credenciais.
 
 | POST | Corpo |
 |---|---|
@@ -136,10 +142,18 @@ mesma chave com corpo diferente → `409`.
 Não há voltar no tempo: para rever, reinicia a sessão. Não existe endpoint para o cliente criar ordem,
 promover agente ou mudar regra de risco.
 
+`resume` (por agente ou global) só desfaz a pausa **manual**. Nunca limpa `REVIEW`, `REAL_ACCOUNT` nem
+`ACCOUNT_STATE_UNCERTAIN`.
+
 Erros: `application/problem+json` `{title, status, code, detail}`, sem stack trace.
+`rejection.message`, `detail`, `reason` e `BrokerStatus.message` são textos escritos pelo próprio backend,
+nunca a exceção ou resposta bruta da corretora ou do LLM.
 
 Credenciais (fase 3): somente escrita, nunca aparecem em resposta, evento, log ou nota. Formato definido
 depois, com Cyber e Deve beck end2.
+
+`BrokerStatus.acceptingOrders` só é `true` com `accountMode=DEMO` e `stateCertain=true`. Conta MT5 `CONTEST`
+é reportada como `UNKNOWN`.
 
 ## 6. Idempotência e persistência
 
@@ -152,6 +166,8 @@ depois, com Cyber e Deve beck end2.
 
 ## 7. Segurança local (revisão do Cyber)
 
-Servidor escuta só em `127.0.0.1`; WebSocket e CORS validam `Origin` (padrão `http://localhost:5173`).
+Servidor escuta só em `127.0.0.1`. Valida o header `Host` (contra DNS rebinding) e **rejeita no servidor**
+`Origin` não permitido em escritas e no WebSocket, não apenas via cabeçalhos CORS (padrão
+`http://localhost:5173`).
 Texto de notícias, mensagens e notas é **não confiável**: renderizar como texto/Markdown sem HTML cru.
 `url` só `http`/`https`. `noteRef` não pode sair de `vault/`.
