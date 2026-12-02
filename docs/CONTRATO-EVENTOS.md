@@ -1,6 +1,6 @@
 # Contrato de eventos e REST (v1)
 
-Status: **proposta**, aguardando aprovação do Deve Front end. Dono: Dev beck end.
+Status: **aprovado** pelo Deve Front end (revisão de `5f07a7a`); ajustes de segurança do Cyber aplicados em seguida. Dono: Dev beck end.
 O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca calcula estado de negócio.
 
 ## 1. Convenções
