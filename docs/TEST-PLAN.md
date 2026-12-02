@@ -1,6 +1,6 @@
 # Plano de testes — Trading Floors
 
-Responsável: Qa. Base: [especificação](PROMPT.md), [plano da equipe](PLANO.md), [contrato de eventos](CONTRATO-EVENTOS.md) e [modelo de ameaças](SECURITY.md). Este documento define o aceite; resultados de execução serão registrados por fase, com commit, comando e evidência. A fase só fecha após revisão de QA e Cyber. Nenhum teste abaixo foi executado na fase 0: ainda não há produto integrado.
+Responsável: Qa. Base: [especificação](PROMPT.md), [plano da equipe](PLANO.md), [contrato de eventos](CONTRATO-EVENTOS.md) e [modelo de ameaças](SECURITY.md). Este documento define o aceite; resultados de execução são registrados por fase, com commit, comando e evidência. A fase só fecha após revisão de QA e Cyber.
 
 ## Estratégia e ambiente
 
@@ -46,6 +46,23 @@ Responsável: Qa. Base: [especificação](PROMPT.md), [plano da equipe](PLANO.md
 | B08 | Reiniciar serviço com banco/vault persistidos; editar uma nota manualmente; tentar `../`, symlink e nota fora da raiz. | Notas e histórico permanecem; banco continua fonte para andar/risco/orçamento; caminho inválido nunca lê/escreve fora de `vault/`. |
 | B09 | LLM ausente, falhando ou respondendo texto malicioso. | Modo determinístico segue funcionando; nenhuma credencial, regra de risco ou acesso à corretora entra no contexto/ferramentas do LLM; saída inválida não gera ordem. |
 
+### Roteiro de aceite da fase 2
+
+Executar cada caso com fixture/relógio fixos, banco e vault isolados. Comparar evento persistido, snapshot REST, retomada WS e painel; dinheiro em decimal exato. Registrar `sessionId`, `eventId`, `agentId`, `simTime` e versão da estratégia, sem segredos.
+
+| ID | Passos | Oráculo |
+|---|---|---|
+| P201 | Rodada aprovada em US$ 50 termina com saldo virtual US$ 35; abrir a próxima e depois várias rodadas aprovadas. | Tetos sucessivos **50 → 25 → 35 → 50**; o saldo US$ 35 não é confundido com o teto seguinte. Cada alteração mostra valor anterior/novo, causa, sessão e evento na API/WS/UI. Reinício não reaplica a mudança. |
+| P202 | Alocar 4 agentes na conta demo compartilhada de US$ 1.800; variar margem e resultado individual. | Equity, exposição, margem e soma das alocações globais reconciliam; carteira individual nunca excede limite da rodada nem teto global. Alterar configuração entre rodadas não reescreve histórico. |
+| P203 | Executar compra, venda, posição aberta, fechamento, taxa e preenchimento parcial com preço conhecido. | Saldo, P&L realizado/não realizado, taxas, equity e margem batem com os fills em `BigDecimal`; soma individual = global, sem duplicação após replay/reinício. |
+| P204 | Propor ordens em `NORMAL`, `CAUTIOUS`, `REVIEW`, `PAUSED`, `CONFIDENT`, pausa global e `RESTING`. | `CAUTIOUS` reduz teto; `REVIEW`/`PAUSED`/pausa global bloqueiam novas posições, mas `REVIEW` permite análise e conversa; `CONFIDENT` respeita os mesmos limites de risco; `RESTING` não muda risco. Cada transição tem motivo/evento/histórico. `resume` manual não limpa revisão nem incerteza da conta. |
+| P205 | Forçar lucro isolado, lucro com violação de regra, amostra insuficiente, drawdown alto, inconsistência, teste fora da amostra reprovado e caso todo aprovado. | Só o último promove. Checklist do PC mostra cumprido/pendente para resultado líquido, drawdown, amostra, consistência, teste fora da amostra e conformidade; limiares são configuráveis e vêm do backend. |
+| P206 | Revisar estratégia e tentar promover com resultado da versão antiga; repetir avaliação e reiniciar. | Nova versão volta aos testes; avaliação antiga não vale; IDs, diário e histórico persistem, sem promoção/novato duplicado. |
+| P207 | Rebaixar por revisão/risco com Lab cheio; liberar uma vaga depois. | Agente permanece em `REVIEW`, sem ordens e sem perder ID/diário/estratégia; quando surge vaga, ocupa-a antes de criar novato. Elevador/painéis refletem a mudança sem avatar duplicado. |
+| P208 | Inserir nota/notícia com `conhecido_em`, `publishedAt` e `updatedAt` futuros; consultar vault, REST, WS, UI e contexto entregue ao LLM antes/depois de cada marco. | Nenhum preço, notícia, atualização, nota ou teste futuro entra no contexto/resultado antes do relógio; nota sem `conhecido_em` fica oculta. Novato lê só histórico já conhecido antes do primeiro teste. |
+| P209 | Rodar sem chave, com adaptador LLM falhando e com saída que tenta mudar risco/ordenar ou citar segredo. | Modo determinístico continua; saída LLM vira proposta/dado, nunca regra ou ordem direta; contexto não contém credenciais/ferramenta de corretora; texto hostil não altera orçamento nem risco. |
+| P210 | Clicar chat/PC/mural/nota do novato; seguir referências a notícia, gráfico, ordem, hipótese e backtest. | IDs apontam aos mesmos objetos e horários em API/WS/vault/UI; nota abre apenas dentro do vault; painel mostra motivo da decisão, versão, checklist e evento da mudança de orçamento. |
+
 ## Fase 3 — simulador, feeds e corretoras
 
 | ID | Cenário | Aceite |
@@ -81,8 +98,8 @@ Percorrer L01–L07, B01–B09 e I01–I07 pelo navegador com dados locais. Conf
 
 | Fase | Commit | Comandos / ambiente | Casos e resultado | Pendências externas | QA / Cyber |
 |---|---|---|---|---|---|
-| 0 | — | Revisão documental | Pendente: contrato ainda em aprovação | Nenhuma | Pendente |
-| 1 | — | — | Pendente | Nenhuma | Pendente |
+| 0 | contrato v1 aprovado | Revisão documental | Concluída; ver contrato e ADRs | Nenhuma | Revisão documental concluída |
+| 1 | `d225850` | `./gradlew test --offline --rerun-tasks`, `npm test`, `npm run build`, API/WS/UI | QA aprovou no modo local; ver [QA-PHASE1.md](QA-PHASE1.md) | Conexões externas fora do escopo | QA concluído; Cyber revisa os commits finais da fase |
 | 2 | — | — | Pendente | Nenhuma | Pendente |
 | 3 | — | — | Pendente | MT5 Exness Demo e Binance Testnet ao vivo, se indisponíveis | Pendente |
 | 4 | — | — | Pendente | Conforme fase 3 | Pendente |
