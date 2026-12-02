@@ -1,0 +1,55 @@
+[
+ {
+  "newsId": "news_001",
+  "publishedAt": "2026-01-05T13:10:00Z",
+  "headline": "Fluxo para fundos de bitcoin cresce pela terceira sessão",
+  "summary": "Dado fictício para o replay.",
+  "source": "Fixture Trading Floors (conteúdo fictício)",
+  "markets": [
+   "CRYPTO"
+  ]
+ },
+ {
+  "newsId": "news_002",
+  "publishedAt": "2026-01-05T13:45:00Z",
+  "headline": "Dólar firme pressiona o ouro antes da ata do banco central",
+  "source": "Fixture Trading Floors (conteúdo fictício)",
+  "markets": [
+   "GOLD",
+   "FOREX"
+  ]
+ },
+ {
+  "newsId": "news_003",
+  "publishedAt": "2026-01-05T14:40:00Z",
+  "headline": "Índices operam estáveis à espera de dados de emprego",
+  "source": "Fixture Trading Floors (conteúdo fictício)",
+  "markets": [
+   "INDICES"
+  ],
+  "update": {
+   "updatedAt": "2026-01-05T15:30:00Z",
+   "headline": "Índices sobem após dados de emprego",
+   "summary": "Atualização fictícia."
+  }
+ },
+ {
+  "newsId": "news_004",
+  "publishedAt": "2026-01-05T17:00:00Z",
+  "headline": "Prata acompanha o ouro e recua",
+  "source": "Fixture Trading Floors (conteúdo fictício)",
+  "markets": [
+   "SILVER",
+   "GOLD"
+  ]
+ },
+ {
+  "newsId": "news_005",
+  "publishedAt": "2026-01-05T18:50:00Z",
+  "headline": "Volume em cripto bate máxima da semana",
+  "source": "Fixture Trading Floors (conteúdo fictício)",
+  "markets": [
+   "CRYPTO"
+  ]
+ }
+]

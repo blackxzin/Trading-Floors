@@ -1,0 +1,814 @@
+package io.github.blackxzin.tradingfloors.engine;
+
+import io.github.blackxzin.tradingfloors.broker.BrokerAdapter;
+import io.github.blackxzin.tradingfloors.broker.BrokerAdapter.SymbolSpec;
+import io.github.blackxzin.tradingfloors.engine.Model.Agent;
+import io.github.blackxzin.tradingfloors.engine.Model.AgentRecord;
+import io.github.blackxzin.tradingfloors.engine.Model.Budget;
+import io.github.blackxzin.tradingfloors.engine.Model.Criterion;
+import io.github.blackxzin.tradingfloors.engine.Model.Desk;
+import io.github.blackxzin.tradingfloors.engine.Model.Hypothesis;
+import io.github.blackxzin.tradingfloors.engine.Model.Message;
+import io.github.blackxzin.tradingfloors.engine.Model.Order;
+import io.github.blackxzin.tradingfloors.engine.Model.Portfolio;
+import io.github.blackxzin.tradingfloors.engine.Model.Position;
+import io.github.blackxzin.tradingfloors.engine.Model.Ref;
+import io.github.blackxzin.tradingfloors.engine.Model.TestRun;
+import io.github.blackxzin.tradingfloors.engine.Model.World;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/**
+ * Source of truth. Every change runs in one database transaction that stores the new state and its events;
+ * events are published only after commit. All access is serialised on this object.
+ */
+public class Engine {
+
+    public static final List<String> FLOORS = List.of("LAB", "SIM_DESK", "EXNESS_DEMO", "SENIOR");
+    public static final List<Integer> SPEEDS = List.of(1, 2, 5, 10, 60);
+    static final BigDecimal INITIAL_BALANCE = new BigDecimal("1800.00");
+    static final BigDecimal GLOBAL_LIMIT = new BigDecimal("300.00");
+    static final BigDecimal AGENT_LIMIT = new BigDecimal("50.00");
+    static final BigDecimal MAX_LOSS = new BigDecimal("15.00");
+    static final int MIN_TRADES = 3;
+    static final BigDecimal MAX_DRAWDOWN = new BigDecimal("10.00");
+    private static final List<String> ROOKIE_PRIORITY =
+            List.of("SILVER", "STOCKS", "CRYPTO", "GOLD", "FOREX", "INDICES");
+    private static final Map<String, String> MARKET_FOLDER = Map.of("CRYPTO", "cripto", "GOLD", "ouro", "SILVER",
+            "prata", "FOREX", "forex", "STOCKS", "acoes", "INDICES", "indices");
+    private static final List<String> ROOKIE_NAMES = List.of("Nina", "Davi", "Rosa", "Enzo", "Malu", "Ivo");
+
+    public record Published(String sessionId, long seq, String envelope) {
+    }
+
+    private final Store store;
+    private final Fixtures fixtures;
+    private final VaultService vault;
+    private final BrokerAdapter broker;
+    private final Clock clock;
+    private final Map<String, SymbolSpec> symbols;
+    private final List<Consumer<List<Published>>> listeners = new CopyOnWriteArrayList<>();
+    private final List<Published> outbox = new ArrayList<>();
+    private World world;
+    private double accumulated;
+
+    public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock) {
+        this.store = store;
+        this.fixtures = fixtures;
+        this.vault = vault;
+        this.broker = broker;
+        this.clock = clock;
+        this.symbols = fixtures.symbols();
+        world = store.latest().orElse(null);
+        if (world == null) {
+            restart();
+        } else if (world.status.equals("RUNNING")) {
+            // a restarted server never resumes by itself
+            change(() -> {
+                world.status = "PAUSED";
+                emit("SESSION_CHANGED", null, null, map("replay", world.getReplay()));
+            });
+        }
+    }
+
+    public void subscribe(Consumer<List<Published>> listener) {
+        listeners.add(listener);
+    }
+
+    // ------------------------------------------------------------------ transaction
+
+    private void change(Runnable work) {
+        String previous = world == null ? null : world.sessionId;
+        outbox.clear();
+        try {
+            store.transaction(() -> {
+                work.run();
+                store.save(world);
+            });
+        } catch (RuntimeException e) {
+            outbox.clear();
+            world = store.latest().orElse(null);
+            throw e;
+        }
+        List<Published> done = List.copyOf(outbox);
+        outbox.clear();
+        if (previous != null && !previous.equals(world.sessionId)) {
+            done = List.of(new Published(previous, -1, "{\"type\":\"RESYNC_REQUIRED\"}"));
+        }
+        for (Consumer<List<Published>> l : listeners) {
+            l.accept(done);
+        }
+    }
+
+    private String emit(String type, String agentId, String correlationId, Object data) {
+        long seq = ++world.lastSeq;
+        String eventId = "evt_" + world.sessionId.substring(4) + "_" + seq;
+        Map<String, Object> envelope = map("seq", seq, "eventId", eventId, "type", type, "v", 1,
+                "sessionId", world.sessionId, "simTime", world.simTime, "recordedAt", Instant.now(clock),
+                "agentId", agentId, "correlationId", correlationId, "causationId", null, "data", data);
+        String json = store.json(envelope);
+        store.jdbc.update("INSERT INTO tf_event (session_id, seq, event_id, envelope) VALUES (?, ?, ?, ?)",
+                world.sessionId, seq, eventId, json);
+        outbox.add(new Published(world.sessionId, seq, json));
+        return eventId;
+    }
+
+    // ------------------------------------------------------------------ replay commands
+
+    public synchronized void restart() {
+        change(() -> {
+            World w = new World();
+            w.sessionId = "ses_" + UUID.randomUUID().toString().substring(0, 8);
+            w.startTime = fixtures.startTime();
+            w.endTime = fixtures.endTime();
+            w.simTime = w.startTime;
+            for (String floor : FLOORS) {
+                for (int i = 0; i < 4; i++) {
+                    Desk d = new Desk();
+                    d.deskId = "desk_" + floor.toLowerCase() + "_" + (i + 1);
+                    d.floor = floor;
+                    d.index = i;
+                    w.desks.add(d);
+                }
+            }
+            world = w;
+            int index = 0;
+            for (Fixtures.AgentSeed seed : fixtures.agents()) {
+                hire(seed.agentId(), seed.name(), seed.personality(), seed.specialty(), seed.symbol(),
+                        w.desks.get(index++).deskId);
+            }
+            accumulated = 0;
+        });
+    }
+
+    private Agent hire(String id, String name, String personality, String specialty, String symbol, String deskId) {
+        Agent a = new Agent();
+        a.agentId = id;
+        a.name = name;
+        a.personality = personality;
+        a.specialty = specialty;
+        a.symbol = symbol;
+        a.floor = "LAB";
+        a.deskId = deskId;
+        a.strategyId = symbol == null ? null : "str_momentum_" + specialty.toLowerCase();
+        a.joinedAt = world.simTime;
+        a.noteRef = "Agentes/" + world.sessionId + "/" + id + ".md";
+        world.agents.add(a);
+        Portfolio p = new Portfolio();
+        p.agentId = id;
+        p.virtualBalance = AGENT_LIMIT;
+        world.portfolios.put(id, p);
+        Budget b = new Budget();
+        b.agentId = id;
+        b.roundId = "round_1";
+        b.limit = AGENT_LIMIT;
+        b.balance = AGENT_LIMIT;
+        b.maxLoss = MAX_LOSS;
+        world.budgets.put(id, b);
+        world.records.put(id, new AgentRecord());
+        vault.write(a.noteRef, frontmatter("agente_" + id, "agente", id, specialty, "backend"),
+                "# " + VaultService.clean(name) + "\n\n- Personalidade: " + VaultService.clean(personality)
+                        + "\n- Especialidade: " + specialty + "\n");
+        return a;
+    }
+
+    public synchronized void play() {
+        setStatus("RUNNING");
+    }
+
+    public synchronized void pause() {
+        setStatus("PAUSED");
+    }
+
+    private void setStatus(String status) {
+        if (world.status.equals("FINISHED") || world.status.equals(status)) {
+            return;
+        }
+        change(() -> {
+            world.status = status;
+            emit("SESSION_CHANGED", null, null, map("replay", world.getReplay()));
+        });
+    }
+
+    public synchronized void speed(int speed) {
+        if (!SPEEDS.contains(speed)) {
+            throw new IllegalArgumentException("speed deve ser um de " + SPEEDS);
+        }
+        change(() -> {
+            world.speed = speed;
+            emit("SESSION_CHANGED", null, null, map("replay", world.getReplay()));
+        });
+    }
+
+    public synchronized void step(int steps) {
+        if (steps < 1 || steps > 1000) {
+            throw new IllegalArgumentException("steps deve ficar entre 1 e 1000");
+        }
+        if (world.status.equals("FINISHED")) {
+            return;
+        }
+        change(() -> {
+            for (int i = 0; i < steps && !world.status.equals("FINISHED"); i++) {
+                advance();
+            }
+            emit("CLOCK_TICK", null, null, map("replay", world.getReplay()));
+        });
+    }
+
+    /** Called every 250 ms; {@code speed} is simulation steps per real second. */
+    public synchronized void tick() {
+        if (!world.status.equals("RUNNING")) {
+            return;
+        }
+        accumulated += world.speed * 0.25;
+        int n = (int) accumulated;
+        if (n > 0) {
+            accumulated -= n;
+            step(n);
+        }
+    }
+
+    private void advance() {
+        world.step++;
+        world.simTime = fixtures.timeOfStep(world.step);
+        for (Fixtures.Bar bar : fixtures.barsAt(world.simTime)) {
+            emit("PRICE_BAR", null, null, bar);
+        }
+        for (Fixtures.News news : fixtures.newsAt(world.simTime)) {
+            emit("NEWS_RECEIVED", null, news.newsId(), map("news", news));
+        }
+        markToMarket();
+        for (Fixtures.Action action : fixtures.actionsAt(world.step)) {
+            apply(action);
+        }
+        if (world.step >= fixtures.totalSteps()) {
+            world.status = "FINISHED";
+            emit("SESSION_CHANGED", null, null, map("replay", world.getReplay()));
+        }
+    }
+
+    private void apply(Fixtures.Action x) {
+        Agent a = world.agent(x.agentId());
+        if (a == null) {
+            return;
+        }
+        switch (x.type()) {
+            case "activity" -> activity(a, x.activity(), null);
+            case "message" -> message(a, x.to(), x.text(), x.refs() == null ? List.of() : x.refs());
+            case "hypothesis" -> hypothesis(a, x);
+            case "test" -> startTest(a, x.key());
+            case "testEnd" -> finishTest(a, x.key());
+            case "open" -> open(a, x);
+            case "close" -> close(a, x.reason());
+            default -> throw new IllegalStateException("Unknown fixture action " + x.type());
+        }
+    }
+
+    private void activity(Agent a, String activity, String target) {
+        a.activity = activity;
+        emit("AGENT_ACTIVITY_CHANGED", a.agentId, null, map("activity", activity, "targetAgentId", target));
+    }
+
+    private void message(Agent from, String to, String text, List<Ref> refs) {
+        Message m = new Message(world.nextId("msg"), from.agentId, to, text, refs, world.simTime);
+        world.messages.add(m);
+        emit("MESSAGE_POSTED", from.agentId, m.messageId(), map("message", m));
+        diary(from, "Conversa: " + text);
+    }
+
+    // ------------------------------------------------------------------ hypotheses and tests
+
+    private Hypothesis hypothesisByKey(String key) {
+        String id = world.hypothesisKeys.get(key);
+        return world.hypotheses.stream().filter(h -> h.hypothesisId.equals(id)).findFirst().orElse(null);
+    }
+
+    private void hypothesis(Agent a, Fixtures.Action x) {
+        Hypothesis h = new Hypothesis();
+        h.hypothesisId = world.nextId("hip");
+        h.authorAgentId = a.agentId;
+        h.market = a.specialty;
+        h.title = x.title();
+        h.status = "PROPOSED";
+        if (x.news() != null) {
+            h.evidence.add(new Ref("NEWS", x.news()));
+        }
+        h.noteRef = "Pesquisas/" + world.sessionId + "/" + h.hypothesisId + ".md";
+        h.updatedAt = world.simTime;
+        world.hypotheses.add(h);
+        world.hypothesisKeys.put(x.key(), h.hypothesisId);
+        writeHypothesisNote(h, x.idea(), x.why(), "Aguardando teste.");
+        vault.append("Mercados/" + MARKET_FOLDER.get(a.specialty) + "/" + world.sessionId + ".md",
+                frontmatter("indice_" + a.specialty, "indice", a.agentId, a.specialty, "backend"),
+                "- [ [" + h.noteRef + "] ] " + VaultService.clean(h.title));
+        emit("HYPOTHESIS_CREATED", a.agentId, h.hypothesisId, map("hypothesis", h));
+        diary(a, "Hipótese registrada: " + h.title);
+    }
+
+    private void writeHypothesisNote(Hypothesis h, String idea, String why, String result) {
+        Map<String, Object> front = frontmatter(h.hypothesisId, "hipotese", h.authorAgentId, h.market,
+                h.evidence.isEmpty() ? "observação do agente" : h.evidence.get(0).id());
+        front.put("conhecido_em", h.updatedAt.toString());
+        front.put("status", h.status);
+        front.put("versao_estrategia", 1);
+        front.put("evidencias", h.evidence.stream().map(Ref::id).toList());
+        front.put("atualizado_em", world.simTime.toString());
+        vault.write(h.noteRef, front, "# " + VaultService.clean(h.title) + "\n\n## Ideia\n" + VaultService.clean(idea)
+                + "\n\n## Por que pode funcionar\n" + VaultService.clean(why)
+                + "\n\n## Como testar\n- Dados de desenvolvimento: primeira metade das barras conhecidas.\n"
+                + "- Dados de avaliação: segunda metade.\n\n## Resultado\n" + VaultService.clean(result) + "\n");
+    }
+
+    private void startTest(Agent a, String key) {
+        Hypothesis h = hypothesisByKey(key);
+        if (h == null) {
+            return;
+        }
+        TestRun t = new TestRun();
+        t.testId = world.nextId("tst");
+        t.hypothesisId = h.hypothesisId;
+        t.strategyId = a.strategyId;
+        t.startedAt = world.simTime;
+        t.noteRef = "Resultados/" + world.sessionId + "/" + t.testId + ".md";
+        world.tests.add(t);
+        h.status = "TESTING";
+        h.testIds.add(t.testId);
+        h.updatedAt = world.simTime;
+        emit("TEST_STARTED", a.agentId, h.hypothesisId, map("testId", t.testId, "hypothesisId", h.hypothesisId,
+                "strategyId", t.strategyId, "strategyVersion", t.strategyVersion));
+        emit("HYPOTHESIS_UPDATED", a.agentId, h.hypothesisId, map("hypothesis", h));
+    }
+
+    private void finishTest(Agent a, String key) {
+        Hypothesis h = hypothesisByKey(key);
+        if (h == null || h.testIds.isEmpty()) {
+            return;
+        }
+        String testId = h.testIds.get(h.testIds.size() - 1);
+        TestRun t = world.tests.stream().filter(r -> r.testId.equals(testId)).findFirst().orElseThrow();
+        // only bars known when the test started: no lookahead
+        List<Fixtures.Bar> bars = fixtures.barsUntil(a.symbol, t.startedAt);
+        SymbolSpec spec = symbols.get(a.symbol);
+        t.development = Backtest.momentum(bars.subList(0, bars.size() / 2), spec);
+        t.evaluation = Backtest.momentum(bars.subList(bars.size() / 2, bars.size()), spec);
+        t.passed = t.evaluation.trades() > 0 && t.evaluation.netPnl().signum() > 0;
+        t.finishedAt = world.simTime;
+        h.status = t.passed ? "VALIDATED" : "DISCARDED";
+        h.updatedAt = world.simTime;
+        String result = (t.passed ? "Validada no teste" : "Descartada") + ". Desenvolvimento: P&L "
+                + t.development.netPnl() + " em " + t.development.trades() + " operações. Avaliação: P&L "
+                + t.evaluation.netPnl() + " em " + t.evaluation.trades() + " operações. Teste: " + t.testId + ".";
+        Map<String, Object> front = frontmatter(t.testId, "backtest", a.agentId, h.market, "fixtures de replay");
+        front.put("evidencias", List.of(h.hypothesisId));
+        vault.write(t.noteRef, front, "# Backtest " + t.testId + "\n\n" + result + "\n");
+        Fixtures.Action source = hypothesisAction(key);
+        writeHypothesisNote(h, source.idea(), source.why(), result);
+        emit("TEST_FINISHED", a.agentId, h.hypothesisId, map("test", t));
+        emit("HYPOTHESIS_UPDATED", a.agentId, h.hypothesisId, map("hypothesis", h));
+        diary(a, "Teste " + t.testId + ": " + result);
+    }
+
+    private Fixtures.Action hypothesisAction(String key) {
+        for (int s = 0; s <= world.step; s++) {
+            for (Fixtures.Action x : fixtures.actionsAt(s)) {
+                if (x.type().equals("hypothesis") && x.key().equals(key)) {
+                    return x;
+                }
+            }
+        }
+        throw new IllegalStateException("Hypothesis without source action: " + key);
+    }
+
+    // ------------------------------------------------------------------ orders, risk, P&L
+
+    private void open(Agent a, Fixtures.Action x) {
+        Hypothesis h = x.key() == null ? null : hypothesisByKey(x.key());
+        submit(a, a.symbol, x.side(), x.volume(), x.reason(), h == null ? null : h.hypothesisId, false);
+    }
+
+    private void close(Agent a, String reason) {
+        List<Position> positions = world.portfolios.get(a.agentId).positions;
+        if (positions.isEmpty()) {
+            return;
+        }
+        Position p = positions.get(0);
+        submit(a, p.symbol, p.side.equals("BUY") ? "SELL" : "BUY", p.volume, reason, null, true);
+    }
+
+    private Order submit(Agent a, String symbol, String side, BigDecimal volume, String reason, String hypothesisId,
+            boolean closing) {
+        BigDecimal price = fixtures.price(symbol, world.simTime);
+        Order o = new Order();
+        o.orderId = world.nextId("ord");
+        o.clientOrderId = world.sessionId + "-" + o.orderId;
+        o.agentId = a.agentId;
+        o.symbol = symbol;
+        o.side = side;
+        o.volume = volume;
+        o.requestedPrice = price;
+        o.status = "PROPOSED";
+        o.reason = reason;
+        o.hypothesisId = hypothesisId;
+        o.strategyId = a.strategyId;
+        o.createdAt = world.simTime;
+        o.updatedAt = world.simTime;
+        world.orders.add(o);
+        store.jdbc.update("INSERT INTO tf_order (client_order_id, session_id, order_id) VALUES (?, ?, ?)",
+                o.clientOrderId, world.sessionId, o.orderId);
+        emit("ORDER_PROPOSED", a.agentId, o.orderId, map("order", o));
+
+        AgentRecord record = world.records.get(a.agentId);
+        Model.Rejection rejection = Risk.check(world, a, symbols.get(symbol), volume, price, closing,
+                broker.status());
+        if (rejection != null) {
+            o.status = "REJECTED";
+            o.rejection = rejection;
+            record.lastDecision = "Ordem rejeitada: " + rejection.message();
+            emit("ORDER_REJECTED", a.agentId, o.orderId, map("order", o));
+            diary(a, record.lastDecision);
+            return o;
+        }
+        o.status = "SENT";
+        emit("ORDER_SENT", a.agentId, o.orderId, map("order", o));
+        BrokerAdapter.Fill fill = broker.submit(new BrokerAdapter.Request(o.clientOrderId, symbol, side, volume,
+                price, world.simTime), symbols.get(symbol));
+        store.jdbc.update("INSERT INTO tf_fill (broker, fill_id) VALUES (?, ?)", o.broker, fill.fillId());
+        o.status = "FILLED";
+        o.avgFillPrice = fill.price();
+        o.fees = fill.fee();
+        record.lastDecision = (closing ? "Fechou " : "Abriu ") + symbol + ": " + reason;
+        emit("ORDER_EXECUTED", a.agentId, o.orderId, map("order", o, "fill", fill));
+        book(a, o, fill, closing);
+        diary(a, record.lastDecision + " (preço " + fill.price().toPlainString() + ", custo " + fill.fee() + ")");
+        return o;
+    }
+
+    private void book(Agent a, Order o, BrokerAdapter.Fill fill, boolean closing) {
+        Portfolio p = world.portfolios.get(a.agentId);
+        SymbolSpec spec = symbols.get(o.symbol);
+        p.fees = p.fees.add(fill.fee());
+        BigDecimal realized = BigDecimal.ZERO;
+        if (closing) {
+            Position position = p.positions.remove(0);
+            realized = Risk.pnl(position.side, position.avgPrice, fill.price(), position.volume, spec);
+            p.realizedPnl = p.realizedPnl.add(realized);
+        } else {
+            Position position = new Position();
+            position.symbol = o.symbol;
+            position.side = o.side;
+            position.volume = fill.volume();
+            position.avgPrice = fill.price();
+            position.margin = Risk.margin(spec, fill.volume(), fill.price());
+            p.positions.add(position);
+        }
+        recompute(a);
+        emit("PORTFOLIO_CHANGED", a.agentId, o.orderId, map("account", account(), "portfolio", p));
+        if (closing) {
+            afterClose(a);
+        }
+    }
+
+    private void recompute(Agent a) {
+        Portfolio p = world.portfolios.get(a.agentId);
+        BigDecimal unrealized = new BigDecimal("0.00");
+        BigDecimal margin = new BigDecimal("0.00");
+        for (Position position : p.positions) {
+            position.unrealizedPnl = Risk.pnl(position.side, position.avgPrice,
+                    fixtures.price(position.symbol, world.simTime), position.volume, symbols.get(position.symbol));
+            unrealized = unrealized.add(position.unrealizedPnl);
+            margin = margin.add(position.margin);
+        }
+        p.unrealizedPnl = unrealized;
+        p.marginUsed = margin;
+        p.virtualBalance = AGENT_LIMIT.add(p.realizedPnl).subtract(p.fees);
+        a.sessionPnl = p.realizedPnl.subtract(p.fees).add(unrealized);
+        Budget b = world.budgets.get(a.agentId);
+        b.balance = p.virtualBalance;
+        b.marginUsed = margin;
+    }
+
+    private void markToMarket() {
+        for (Agent a : world.agents) {
+            Portfolio p = world.portfolios.get(a.agentId);
+            if (p.positions.isEmpty()) {
+                continue;
+            }
+            BigDecimal before = p.unrealizedPnl;
+            recompute(a);
+            if (before.compareTo(p.unrealizedPnl) != 0) {
+                emit("PORTFOLIO_CHANGED", a.agentId, null, map("account", account(), "portfolio", p));
+            }
+        }
+    }
+
+    private void afterClose(Agent a) {
+        AgentRecord r = world.records.get(a.agentId);
+        BigDecimal net = a.sessionPnl;
+        r.closedTrades++;
+        r.peakPnl = r.peakPnl.max(net);
+        r.maxDrawdown = r.maxDrawdown.max(r.peakPnl.subtract(net));
+        if (net.compareTo(BigDecimal.ONE.negate()) < 0 && a.state.equals("NORMAL")) {
+            state(a, "CAUTIOUS", "SESSION_LOSS", "Perda acumulada de " + net + " na sessão; limites reduzidos.");
+        }
+        if (a.floor.equals("LAB")) {
+            evaluate(a);
+        }
+    }
+
+    private void state(Agent a, String to, String code, String reason) {
+        String from = a.state;
+        a.state = to;
+        world.records.get(a.agentId).stateHistory.add(map("time", world.simTime, "from", from, "to", to,
+                "reasonCode", code, "reason", reason));
+        emit("AGENT_STATE_CHANGED", a.agentId, null, map("from", from, "to", to, "reasonCode", code, "reason", reason));
+        diary(a, "Estado " + from + " → " + to + ": " + reason);
+    }
+
+    // ------------------------------------------------------------------ promotion
+
+    private List<Criterion> criteria(Agent a) {
+        AgentRecord r = world.records.get(a.agentId);
+        Portfolio p = world.portfolios.get(a.agentId);
+        BigDecimal net = p.realizedPnl.subtract(p.fees);
+        long passed = world.tests.stream().filter(t -> Boolean.TRUE.equals(t.passed)
+                && t.strategyId.equals(a.strategyId)).count();
+        return List.of(
+                new Criterion("MIN_TRADES", "Operações encerradas", String.valueOf(MIN_TRADES),
+                        String.valueOf(r.closedTrades), r.closedTrades >= MIN_TRADES),
+                new Criterion("NET_PNL", "Resultado líquido positivo", "> 0.00", net.toPlainString(), net.signum() > 0),
+                new Criterion("MAX_DRAWDOWN", "Drawdown máximo", "<= " + MAX_DRAWDOWN,
+                        r.maxDrawdown.toPlainString(), r.maxDrawdown.compareTo(MAX_DRAWDOWN) <= 0),
+                new Criterion("OUT_OF_SAMPLE", "Teste fora da amostra aprovado", "1", String.valueOf(passed), passed > 0),
+                new Criterion("RULES", "Violações de risco", "0", String.valueOf(r.violations), r.violations == 0));
+    }
+
+    private void evaluate(Agent a) {
+        List<Criterion> criteria = criteria(a);
+        world.records.get(a.agentId).criteria = new ArrayList<>(criteria);
+        boolean eligible = criteria.stream().allMatch(Criterion::met);
+        String evaluationId = world.sessionId + ":" + a.agentId + ":" + a.floor + ":"
+                + world.records.get(a.agentId).closedTrades;
+        emit("PROMOTION_EVALUATED", a.agentId, evaluationId, map("evaluationId", evaluationId, "targetFloor",
+                "SIM_DESK", "eligible", eligible, "criteria", criteria));
+        if (eligible) {
+            applyPromotion(a, evaluationId);
+        }
+    }
+
+    /**
+     * Idempotent entry point: repeating the same evaluation, before or after a restart, creates nothing.
+     * Eligibility is rechecked here.
+     *
+     * @return true if this call promoted the agent
+     */
+    public synchronized boolean promote(String agentId, String evaluationId) {
+        boolean[] done = {false};
+        change(() -> {
+            Agent a = world.agent(agentId);
+            if (a != null && a.floor.equals("LAB") && criteria(a).stream().allMatch(Criterion::met)) {
+                done[0] = applyPromotion(a, evaluationId);
+            }
+        });
+        return done[0];
+    }
+
+    private boolean applyPromotion(Agent a, String evaluationId) {
+        Integer seen = store.jdbc.queryForObject("SELECT COUNT(*) FROM tf_promotion WHERE session_id = ? AND "
+                        + "agent_id = ? AND from_floor = ? AND evaluation_id = ?", Integer.class,
+                world.sessionId, a.agentId, a.floor, evaluationId);
+        Desk target = world.desks.stream().filter(d -> d.floor.equals("SIM_DESK")
+                && world.agents.stream().noneMatch(o -> o.deskId.equals(d.deskId))).findFirst().orElse(null);
+        if ((seen != null && seen > 0) || target == null) {
+            return false;
+        }
+        String promotionId = world.nextId("pro");
+        store.jdbc.update("INSERT INTO tf_promotion (promotion_id, session_id, agent_id, from_floor, evaluation_id) "
+                + "VALUES (?, ?, ?, ?, ?)", promotionId, world.sessionId, a.agentId, a.floor, evaluationId);
+        String fromFloor = a.floor;
+        String fromDesk = a.deskId;
+        activity(a, "IN_ELEVATOR", null);
+        a.floor = target.floor;
+        a.deskId = target.deskId;
+        emit("AGENT_PROMOTED", a.agentId, promotionId, map("promotionId", promotionId, "fromFloor", fromFloor,
+                "toFloor", a.floor, "fromDeskId", fromDesk, "toDeskId", a.deskId));
+        activity(a, "WORKING", null);
+        diary(a, "Promovido para a Mesa simulada (" + promotionId + ").");
+
+        String specialty = ROOKIE_PRIORITY.stream().min((x, y) -> Long.compare(coverage(x), coverage(y))).orElseThrow();
+        int number = (int) world.agents.stream().filter(o -> o.agentId.startsWith("agt_rookie")).count();
+        String rookieId = "agt_rookie_" + (number + 1);
+        store.jdbc.update("INSERT INTO tf_rookie (promotion_id, session_id, agent_id) VALUES (?, ?, ?)",
+                promotionId, world.sessionId, rookieId);
+        Agent rookie = hire(rookieId, ROOKIE_NAMES.get(number % ROOKIE_NAMES.size()), "novato atento", specialty,
+                null, fromDesk);
+        emit("ROOKIE_JOINED", rookie.agentId, promotionId, map("agent", rookie, "promotionId", promotionId));
+        message(rookie, a.agentId, "Cheguei! Vou ler o histórico de " + MARKET_FOLDER.get(specialty)
+                + " no vault antes do primeiro teste.", List.of());
+        return true;
+    }
+
+    private long coverage(String market) {
+        return world.agents.stream().filter(a -> a.specialty.equals(market)).count();
+    }
+
+    // ------------------------------------------------------------------ pauses
+
+    public synchronized boolean pauseAgent(String agentId, String reason) {
+        Agent a = world.agent(agentId);
+        if (a == null) {
+            return false;
+        }
+        if (!a.state.equals("PAUSED")) {
+            change(() -> state(a(agentId), "PAUSED", "MANUAL_PAUSE", reasonOr(reason, "Pausa manual.")));
+        }
+        return true;
+    }
+
+    /** Only undoes a manual pause, restoring the previous state; never clears REVIEW or account blocks. */
+    public synchronized boolean resumeAgent(String agentId, String reason) {
+        Agent a = world.agent(agentId);
+        if (a == null) {
+            return false;
+        }
+        if (a.state.equals("PAUSED")) {
+            List<Map<String, Object>> history = world.records.get(agentId).stateHistory;
+            String previous = history.isEmpty() ? "NORMAL" : String.valueOf(history.get(history.size() - 1).get("from"));
+            change(() -> state(a(agentId), previous, "MANUAL_RESUME", reasonOr(reason, "Retomada manual.")));
+        }
+        return true;
+    }
+
+    private Agent a(String id) {
+        return world.agent(id);
+    }
+
+    private static String reasonOr(String reason, String fallback) {
+        return reason == null || reason.isBlank() ? fallback : VaultService.clean(reason);
+    }
+
+    public synchronized void globalPause(boolean paused, String reason) {
+        if (world.globalPause == paused) {
+            return;
+        }
+        change(() -> {
+            world.globalPause = paused;
+            emit("GLOBAL_PAUSE_CHANGED", null, null, map("paused", paused, "reason",
+                    reasonOr(reason, paused ? "Pausa global." : "Pausa global encerrada.")));
+        });
+    }
+
+    // ------------------------------------------------------------------ vault helpers
+
+    private Map<String, Object> frontmatter(String id, String type, String author, String market, String source) {
+        Map<String, Object> front = new LinkedHashMap<>();
+        front.put("id", id);
+        front.put("tipo", type);
+        front.put("autor", author);
+        front.put("data", world.simTime.atZone(ZoneOffset.UTC).toLocalDate().toString());
+        front.put("conhecido_em", world.simTime.toString());
+        front.put("mercado", market);
+        front.put("fonte", source);
+        front.put("versao_estrategia", 1);
+        front.put("evidencias", List.of());
+        front.put("sessao", world.sessionId);
+        return front;
+    }
+
+    private void diary(Agent a, String line) {
+        String date = world.simTime.atZone(ZoneOffset.UTC).toLocalDate().toString();
+        vault.append("Agentes/" + world.sessionId + "/" + a.agentId + "/Diario/" + date + ".md",
+                frontmatter("diario_" + a.agentId, "diario", a.agentId, a.specialty, "backend"),
+                "- " + world.simTime + " " + VaultService.clean(line).replace('\n', ' '));
+    }
+
+    // ------------------------------------------------------------------ reads
+
+    private Map<String, Object> account() {
+        BigDecimal balance = INITIAL_BALANCE;
+        BigDecimal unrealized = new BigDecimal("0.00");
+        BigDecimal margin = new BigDecimal("0.00");
+        BigDecimal exposure = new BigDecimal("0.00");
+        for (Portfolio p : world.portfolios.values()) {
+            balance = balance.add(p.realizedPnl).subtract(p.fees);
+            unrealized = unrealized.add(p.unrealizedPnl);
+            margin = margin.add(p.marginUsed);
+            for (Position position : p.positions) {
+                exposure = exposure.add(position.margin
+                        .multiply(BigDecimal.valueOf(symbols.get(position.symbol).leverage())))
+                        .setScale(2, RoundingMode.HALF_UP);
+            }
+        }
+        BigDecimal allocated = world.budgets.values().stream().map(b -> b.limit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal equity = balance.add(unrealized);
+        return map("currency", "USD", "initialBalance", INITIAL_BALANCE, "balance", balance, "equity", equity,
+                "marginUsed", margin, "freeMargin", equity.subtract(margin), "aggregateExposure", exposure,
+                "globalLimit", GLOBAL_LIMIT, "allocatedLimits", allocated);
+    }
+
+    private <T> T read(Supplier<T> supplier) {
+        return supplier.get();
+    }
+
+    private static <T> List<T> last(List<T> list, int n) {
+        return List.copyOf(list.subList(Math.max(0, list.size() - n), list.size()));
+    }
+
+    /** Reads are serialised to JSON while holding the lock, so a response is a consistent picture. */
+    public synchronized String snapshot() {
+        BrokerAdapter.Status s = broker.status();
+        return read(() -> store.json(map("sessionId", world.sessionId, "lastSeq", world.lastSeq,
+                "replay", world.getReplay(), "globalPause", world.globalPause, "account", account(),
+                "brokers", List.of(map("broker", s.broker(), "connected", s.connected(), "accountMode",
+                        s.accountMode(), "stateCertain", s.stateCertain(), "acceptingOrders", s.acceptingOrders(),
+                        "message", s.message())),
+                "desks", world.desks, "agents", world.agents, "portfolios", world.portfolios.values(),
+                "budgets", world.budgets.values(), "hypotheses", world.hypotheses,
+                "news", fixtures.newsUntil(world.simTime).stream().limit(50).toList(),
+                "messages", last(world.messages, 50))));
+    }
+
+    public synchronized String agentDetail(String id) {
+        Agent a = world.agent(id);
+        if (a == null) {
+            return null;
+        }
+        AgentRecord r = world.records.get(id);
+        return store.json(map("agent", a, "portfolio", world.portfolios.get(id), "budget", world.budgets.get(id),
+                "budgetHistory", r.budgetHistory, "stateHistory", r.stateHistory,
+                "criteria", a.floor.equals("LAB") ? criteria(a) : r.criteria,
+                "orders", world.orders.stream().filter(o -> o.agentId.equals(id)).toList(),
+                "lastDecision", r.lastDecision,
+                "tests", world.tests.stream().filter(t -> world.hypotheses.stream()
+                        .anyMatch(h -> h.hypothesisId.equals(t.hypothesisId) && h.authorAgentId.equals(id))).toList()));
+    }
+
+    public synchronized String chart(String id, String symbol) {
+        Agent a = world.agent(id);
+        if (a == null) {
+            return null;
+        }
+        String s = symbol == null ? a.symbol : symbol;
+        List<Fixtures.Bar> bars = s == null ? List.of() : fixtures.barsUntil(s, world.simTime);
+        List<Order> fills = world.orders.stream().filter(o -> o.agentId.equals(id) && o.status.equals("FILLED")
+                && Objects.equals(o.symbol, s)).toList();
+        return store.json(map("bars", bars, "fills", fills));
+    }
+
+    public synchronized String news(Instant before, int limit) {
+        List<Fixtures.News> all = fixtures.newsUntil(world.simTime).stream()
+                .filter(n -> before == null || n.publishedAt().isBefore(before)).toList();
+        List<Fixtures.News> page = all.stream().limit(limit).toList();
+        return store.json(map("items", page, "nextBefore",
+                all.size() > page.size() ? page.get(page.size() - 1).publishedAt() : null));
+    }
+
+    public synchronized String hypotheses(String market) {
+        return store.json(map("items", world.hypotheses.stream()
+                .filter(h -> market == null || h.market.equals(market)).toList()));
+    }
+
+    public synchronized String test(String id) {
+        return world.tests.stream().filter(t -> t.testId.equals(id)).findFirst().map(store::json).orElse(null);
+    }
+
+    public synchronized String order(String id) {
+        return world.orders.stream().filter(o -> o.orderId.equals(id)).findFirst().map(store::json).orElse(null);
+    }
+
+    public synchronized String replay() {
+        return store.json(map("replay", world.getReplay(), "lastSeq", world.lastSeq, "globalPause", world.globalPause));
+    }
+
+    public synchronized String sessionId() {
+        return world.sessionId;
+    }
+
+    public synchronized long lastSeq() {
+        return world.lastSeq;
+    }
+
+    public synchronized VaultService.Note note(String ref) {
+        return vault.read(ref, world.simTime, world.sessionId).orElse(null);
+    }
+
+    static Map<String, Object> map(Object... pairs) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            m.put((String) pairs[i], pairs[i + 1]);
+        }
+        return m;
+    }
+}

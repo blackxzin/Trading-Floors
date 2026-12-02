@@ -5,7 +5,7 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 
 ## 1. Convenções
 
-- Base REST `http://127.0.0.1:8080/api/v1`; WebSocket `ws://127.0.0.1:8080/ws/v1` (WebSocket puro, JSON, sem STOMP).
+- Base REST `http://127.0.0.1:8791/api/v1`; WebSocket `ws://127.0.0.1:8791/ws/v1` (WebSocket puro, JSON, sem STOMP).
 - JSON em camelCase. Datas ISO-8601 UTC com segundos. Dinheiro, preço e volume: **string decimal** (`"35.00"`).
 - IDs são strings opacas. Enums em MAIÚSCULAS; o front deve **ignorar tipos de evento e campos desconhecidos**.
 - `simTime` = relógio da sessão (replay); `recordedAt` = relógio real.

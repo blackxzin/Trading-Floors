@@ -1,0 +1,209 @@
+package io.github.blackxzin.tradingfloors.web;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.blackxzin.tradingfloors.engine.Engine;
+import io.github.blackxzin.tradingfloors.engine.Store;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.function.Consumer;
+
+@RestController
+@RequestMapping("/api/v1")
+public class ApiController {
+
+    private final Engine engine;
+    private final Store store;
+    private final ObjectMapper mapper;
+
+    public ApiController(Engine engine, Store store, ObjectMapper mapper) {
+        this.engine = engine;
+        this.store = store;
+        this.mapper = mapper;
+    }
+
+    private static ResponseEntity<String> body(int status, String json) {
+        return ResponseEntity.status(status)
+                .header("Content-Type", status < 400 ? "application/json;charset=UTF-8" : "application/problem+json")
+                .body(json);
+    }
+
+    private static ResponseEntity<String> found(String json) {
+        return json == null ? body(404, Problem.json(404, "NOT_FOUND", "Não encontrado.")) : body(200, json);
+    }
+
+    @GetMapping("/snapshot")
+    ResponseEntity<String> snapshot() {
+        return body(200, engine.snapshot());
+    }
+
+    @GetMapping("/agents/{id}")
+    ResponseEntity<String> agent(@PathVariable String id) {
+        return found(engine.agentDetail(id));
+    }
+
+    @GetMapping("/agents/{id}/chart")
+    ResponseEntity<String> chart(@PathVariable String id, @RequestParam(required = false) String symbol) {
+        return found(engine.chart(id, symbol));
+    }
+
+    @GetMapping("/news")
+    ResponseEntity<String> news(@RequestParam(required = false) Instant before,
+            @RequestParam(defaultValue = "50") int limit) {
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("limit deve ficar entre 1 e 100");
+        }
+        return body(200, engine.news(before, limit));
+    }
+
+    @GetMapping("/hypotheses")
+    ResponseEntity<String> hypotheses(@RequestParam(required = false) String market) {
+        return body(200, engine.hypotheses(market));
+    }
+
+    @GetMapping("/tests/{id}")
+    ResponseEntity<String> test(@PathVariable String id) {
+        return found(engine.test(id));
+    }
+
+    @GetMapping("/orders/{id}")
+    ResponseEntity<String> order(@PathVariable String id) {
+        return found(engine.order(id));
+    }
+
+    @GetMapping("/notes")
+    ResponseEntity<String> note(@RequestParam String ref) {
+        var note = engine.note(ref);
+        return found(note == null ? null : write(note));
+    }
+
+    private String write(Object o) {
+        try {
+            return mapper.writeValueAsString(o);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    private static final String JSON_TYPE = "application/json";
+
+    @PostMapping(value = "/replay/{command}", consumes = JSON_TYPE)
+    ResponseEntity<String> replay(@PathVariable String command,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, HttpServletRequest request)
+            throws IOException {
+        return command(key, request, in -> {
+            switch (command) {
+                case "play" -> engine.play();
+                case "pause" -> engine.pause();
+                case "step" -> engine.step(integer(in, "steps"));
+                case "speed" -> engine.speed(integer(in, "speed"));
+                case "restart" -> engine.restart();
+                default -> throw new NotFound();
+            }
+        });
+    }
+
+    @PostMapping(value = "/agents/{id}/{command}", consumes = JSON_TYPE)
+    ResponseEntity<String> agentCommand(@PathVariable String id, @PathVariable String command,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, HttpServletRequest request)
+            throws IOException {
+        return command(key, request, in -> {
+            boolean ok = switch (command) {
+                case "pause" -> engine.pauseAgent(id, reason(in));
+                case "resume" -> engine.resumeAgent(id, reason(in));
+                default -> throw new NotFound();
+            };
+            if (!ok) {
+                throw new NotFound();
+            }
+        });
+    }
+
+    @PostMapping(value = "/trading/{command}", consumes = JSON_TYPE)
+    ResponseEntity<String> trading(@PathVariable String command,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, HttpServletRequest request)
+            throws IOException {
+        return command(key, request, in -> {
+            switch (command) {
+                case "pause" -> engine.globalPause(true, reason(in));
+                case "resume" -> engine.globalPause(false, reason(in));
+                default -> throw new NotFound();
+            }
+        });
+    }
+
+    static final class NotFound extends RuntimeException {
+    }
+
+    private static int integer(JsonNode in, String field) {
+        JsonNode v = in.get(field);
+        if (v == null || !v.isIntegralNumber() || !v.canConvertToInt()) {
+            throw new IllegalArgumentException("Campo inteiro obrigatório: " + field);
+        }
+        return v.intValue();
+    }
+
+    private static String reason(JsonNode in) {
+        String reason = in.path("reason").asText("");
+        if (reason.length() > 500) {
+            throw new IllegalArgumentException("reason acima de 500 caracteres");
+        }
+        return reason;
+    }
+
+    /** Same key and same request: the stored answer, no second effect. Same key, other request: 409. */
+    private synchronized ResponseEntity<String> command(String key, HttpServletRequest request,
+            Consumer<JsonNode> effect) throws IOException {
+        if (key == null || key.isBlank() || key.length() > 200) {
+            return body(400, Problem.json(400, "IDEMPOTENCY_KEY", "Header Idempotency-Key obrigatório."));
+        }
+        byte[] raw = request.getInputStream().readNBytes(LocalOnlyFilter.MAX_BODY + 1);
+        if (raw.length > LocalOnlyFilter.MAX_BODY) {
+            return body(413, Problem.json(413, "BODY_TOO_LARGE", "Corpo acima de 16 KiB."));
+        }
+        String hash = hash(request.getRequestURI() + "\n" + new String(raw, StandardCharsets.UTF_8));
+        var saved = store.idempotent(key);
+        if (saved.isPresent()) {
+            return saved.get().requestHash().equals(hash) ? body(saved.get().status(), saved.get().response())
+                    : body(409, Problem.json(409, "IDEMPOTENCY_CONFLICT", "Chave já usada com outro pedido."));
+        }
+        JsonNode in;
+        try {
+            in = mapper.readTree(raw);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("JSON inválido");
+        }
+        if (in == null || !in.isObject()) {
+            throw new IllegalArgumentException("O corpo deve ser um objeto JSON");
+        }
+        effect.accept(in);
+        String response = engine.replay();
+        store.remember(key, new Store.Saved(hash, 200, response));
+        return body(200, response);
+    }
+
+    private static String hash(String s) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(s.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

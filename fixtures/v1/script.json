@@ -1,0 +1,227 @@
+{
+ "agents": [
+  {
+   "agentId": "agt_crypto",
+   "name": "Bia",
+   "personality": "curiosa e rápida",
+   "specialty": "CRYPTO",
+   "symbol": "BTCUSD"
+  },
+  {
+   "agentId": "agt_gold",
+   "name": "Otávio",
+   "personality": "teimoso e metódico",
+   "specialty": "GOLD",
+   "symbol": "XAUUSD"
+  },
+  {
+   "agentId": "agt_forex",
+   "name": "Lia",
+   "personality": "cética",
+   "specialty": "FOREX",
+   "symbol": "EURUSD"
+  },
+  {
+   "agentId": "agt_index",
+   "name": "Caio",
+   "personality": "paciente",
+   "specialty": "INDICES",
+   "symbol": "US500"
+  }
+ ],
+ "actions": [
+  {
+   "step": 1,
+   "type": "activity",
+   "agentId": "agt_crypto",
+   "activity": "WATCHING_TV"
+  },
+  {
+   "step": 1,
+   "type": "activity",
+   "agentId": "agt_index",
+   "activity": "RESTING"
+  },
+  {
+   "step": 3,
+   "type": "message",
+   "agentId": "agt_crypto",
+   "to": "agt_gold",
+   "text": "O fluxo para bitcoin continua forte. Vou testar seguir a tendência.",
+   "refs": [
+    {
+     "kind": "NEWS",
+     "id": "news_001"
+    }
+   ]
+  },
+  {
+   "step": 3,
+   "type": "activity",
+   "agentId": "agt_crypto",
+   "activity": "TALKING"
+  },
+  {
+   "step": 4,
+   "type": "hypothesis",
+   "agentId": "agt_crypto",
+   "key": "h_btc",
+   "title": "Seguir a tendência do BTC após notícia de fluxo",
+   "idea": "Fluxo positivo tende a sustentar a alta nas horas seguintes.",
+   "why": "Compradores continuam entrando.",
+   "news": "news_001"
+  },
+  {
+   "step": 4,
+   "type": "activity",
+   "agentId": "agt_crypto",
+   "activity": "AT_BOARD"
+  },
+  {
+   "step": 5,
+   "type": "test",
+   "agentId": "agt_crypto",
+   "key": "h_btc"
+  },
+  {
+   "step": 7,
+   "type": "testEnd",
+   "agentId": "agt_crypto",
+   "key": "h_btc"
+  },
+  {
+   "step": 8,
+   "type": "activity",
+   "agentId": "agt_crypto",
+   "activity": "WORKING"
+  },
+  {
+   "step": 9,
+   "type": "open",
+   "agentId": "agt_crypto",
+   "side": "BUY",
+   "volume": "0.002",
+   "reason": "Teste aprovado e tendência de alta",
+   "key": "h_btc"
+  },
+  {
+   "step": 10,
+   "type": "message",
+   "agentId": "agt_gold",
+   "text": "Dólar firme. Acho que o ouro repica mesmo assim.",
+   "refs": [
+    {
+     "kind": "NEWS",
+     "id": "news_002"
+    }
+   ]
+  },
+  {
+   "step": 11,
+   "type": "hypothesis",
+   "agentId": "agt_gold",
+   "key": "h_xau",
+   "title": "Comprar o repique do ouro",
+   "idea": "Depois da queda vem correção.",
+   "why": "Exagero de curto prazo.",
+   "news": "news_002"
+  },
+  {
+   "step": 12,
+   "type": "test",
+   "agentId": "agt_gold",
+   "key": "h_xau"
+  },
+  {
+   "step": 14,
+   "type": "testEnd",
+   "agentId": "agt_gold",
+   "key": "h_xau"
+  },
+  {
+   "step": 16,
+   "type": "open",
+   "agentId": "agt_gold",
+   "side": "BUY",
+   "volume": "0.01",
+   "reason": "Operação de treino: aposta no repique"
+  },
+  {
+   "step": 18,
+   "type": "close",
+   "agentId": "agt_crypto",
+   "reason": "Alvo da sessão atingido"
+  },
+  {
+   "step": 22,
+   "type": "open",
+   "agentId": "agt_crypto",
+   "side": "BUY",
+   "volume": "0.002",
+   "reason": "Nova perna de alta",
+   "key": "h_btc"
+  },
+  {
+   "step": 26,
+   "type": "open",
+   "agentId": "agt_forex",
+   "side": "BUY",
+   "volume": "0.5",
+   "reason": "Rompimento no euro"
+  },
+  {
+   "step": 28,
+   "type": "message",
+   "agentId": "agt_forex",
+   "text": "Meu pedido no euro passou do limite. Faz sentido, era grande demais.",
+   "refs": []
+  },
+  {
+   "step": 32,
+   "type": "close",
+   "agentId": "agt_gold",
+   "reason": "Repique não veio; saída por stop"
+  },
+  {
+   "step": 34,
+   "type": "close",
+   "agentId": "agt_crypto",
+   "reason": "Realização"
+  },
+  {
+   "step": 36,
+   "type": "activity",
+   "agentId": "agt_index",
+   "activity": "WATCHING_TV"
+  },
+  {
+   "step": 38,
+   "type": "open",
+   "agentId": "agt_crypto",
+   "side": "BUY",
+   "volume": "0.002",
+   "reason": "Tendência mantida",
+   "key": "h_btc"
+  },
+  {
+   "step": 52,
+   "type": "close",
+   "agentId": "agt_crypto",
+   "reason": "Fechamento da terceira operação"
+  },
+  {
+   "step": 56,
+   "type": "message",
+   "agentId": "agt_index",
+   "text": "Parabéns pela promoção. Vou ficar de olho nos índices.",
+   "to": "agt_crypto",
+   "refs": []
+  },
+  {
+   "step": 60,
+   "type": "activity",
+   "agentId": "agt_gold",
+   "activity": "RESTING"
+  }
+ ]
+}

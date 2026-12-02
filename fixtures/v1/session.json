@@ -1,0 +1,36 @@
+{
+ "version": 1,
+ "startTime": "2026-01-05T13:00:00Z",
+ "endTime": "2026-01-05T21:00:00Z",
+ "stepMinutes": 5,
+ "symbols": {
+  "BTCUSD": {
+   "market": "CRYPTO",
+   "contractSize": "1",
+   "volumeMin": "0.001",
+   "volumeStep": "0.001",
+   "leverage": 10
+  },
+  "XAUUSD": {
+   "market": "GOLD",
+   "contractSize": "100",
+   "volumeMin": "0.01",
+   "volumeStep": "0.01",
+   "leverage": 100
+  },
+  "EURUSD": {
+   "market": "FOREX",
+   "contractSize": "100000",
+   "volumeMin": "0.01",
+   "volumeStep": "0.01",
+   "leverage": 100
+  },
+  "US500": {
+   "market": "INDICES",
+   "contractSize": "1",
+   "volumeMin": "0.1",
+   "volumeStep": "0.1",
+   "leverage": 20
+  }
+ }
+}

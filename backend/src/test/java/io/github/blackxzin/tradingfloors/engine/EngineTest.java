@@ -1,0 +1,281 @@
+package io.github.blackxzin.tradingfloors.engine;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.blackxzin.tradingfloors.broker.SimulatorBroker;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class EngineTest {
+
+    static final Path FIXTURES = Path.of("../fixtures/v1");
+
+    @TempDir
+    Path vaultDir;
+
+    final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .registerModule(new com.fasterxml.jackson.databind.module.SimpleModule()
+                    .addSerializer(BigDecimal.class, new io.github.blackxzin.tradingfloors.App.DecimalAsString()));
+    DriverManagerDataSource dataSource;
+
+    @BeforeEach
+    void database() {
+        dataSource = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
+                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
+    }
+
+    Store store() {
+        return new Store(new JdbcTemplate(dataSource),
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)), mapper);
+    }
+
+    /** A new engine over the same database and vault is a server restart. */
+    Engine engine() {
+        return new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC());
+    }
+
+    JsonNode json(String s) {
+        try {
+            return mapper.readTree(s);
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    List<JsonNode> events(Engine e) {
+        return store().eventsAfter(e.sessionId(), 0).stream().map(x -> json(x.envelope())).toList();
+    }
+
+    List<JsonNode> events(Engine e, String type) {
+        return events(e).stream().filter(x -> x.get("type").asText().equals(type)).toList();
+    }
+
+    @Test
+    void fullReplayPromotesOnceAndHiresOneRookie() {
+        Engine e = engine();
+        assertEquals(4, json(e.snapshot()).get("agents").size());
+        e.step(1000);
+
+        JsonNode snapshot = json(e.snapshot());
+        assertEquals("FINISHED", snapshot.at("/replay/status").asText());
+        assertEquals(1, events(e, "AGENT_PROMOTED").size());
+        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+        assertEquals(5, snapshot.get("agents").size());
+        JsonNode promoted = events(e, "AGENT_PROMOTED").get(0);
+        assertEquals("agt_crypto", promoted.get("agentId").asText());
+        JsonNode rookie = events(e, "ROOKIE_JOINED").get(0).at("/data/agent");
+        assertEquals(promoted.at("/data/fromDeskId").asText(), rookie.get("deskId").asText());
+        assertEquals("SILVER", rookie.get("specialty").asText());
+        assertFalse(events(e, "NEWS_RECEIVED").isEmpty());
+        assertFalse(events(e, "MESSAGE_POSTED").isEmpty());
+        assertTrue(events(e, "TEST_FINISHED").stream().anyMatch(x -> x.at("/data/test/passed").asBoolean()));
+
+        long previous = 0;
+        for (JsonNode x : events(e)) {
+            assertEquals(++previous, x.get("seq").asLong(), "seq has no gaps");
+        }
+    }
+
+    @Test
+    void hypothesisIsANoteInTheVaultWithTheSameReference() throws IOException {
+        Engine e = engine();
+        e.step(8);
+        JsonNode h = json(e.hypotheses("CRYPTO")).at("/items/0");
+        assertEquals("VALIDATED", h.get("status").asText());
+        String ref = h.get("noteRef").asText();
+        assertTrue(Files.readString(vaultDir.resolve(ref)).contains("Validada no teste"));
+        assertNotNull(e.note(ref));
+        assertEquals("hipotese", e.note(ref).frontmatter().get("tipo"));
+    }
+
+    @Test
+    void duplicatePromotionBeforeAndAfterRestartCreatesNothing() {
+        Engine e = engine();
+        e.step(1000);
+        String evaluation = events(e, "AGENT_PROMOTED").isEmpty() ? null
+                : events(e, "PROMOTION_EVALUATED").stream().filter(x -> x.at("/data/eligible").asBoolean())
+                .findFirst().orElseThrow().at("/data/evaluationId").asText();
+        long seq = e.lastSeq();
+        assertFalse(e.promote("agt_crypto", evaluation));
+
+        Engine restarted = engine();
+        assertFalse(restarted.promote("agt_crypto", evaluation));
+        assertEquals(seq, restarted.lastSeq());
+        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
+        assertEquals(5, json(restarted.snapshot()).get("agents").size());
+    }
+
+    @Test
+    void stateSurvivesRestartAndReplayContinuesWithoutRepeating() {
+        Engine e = engine();
+        e.step(20);
+        e.pauseAgent("agt_index", "teste");
+        JsonNode before = json(e.snapshot());
+        e.play();
+
+        Engine restarted = engine();
+        JsonNode after = json(restarted.snapshot());
+        assertEquals("PAUSED", after.at("/replay/status").asText(), "never resumes by itself");
+        assertEquals(before.get("agents"), after.get("agents"));
+        assertEquals(before.get("portfolios"), after.get("portfolios"));
+        assertEquals(before.get("hypotheses"), after.get("hypotheses"));
+        assertEquals(before.at("/replay/simTime"), after.at("/replay/simTime"));
+        restarted.step(1000);
+        assertEquals(1, events(restarted, "AGENT_PROMOTED").size());
+        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
+    }
+
+    /** No output may mention anything dated after the simulated clock. */
+    @Test
+    void nothingFromTheFutureLeavesTheBackend() {
+        Engine e = engine();
+        for (int step = 0; step <= 40; step++) {
+            if (step > 0) {
+                e.step(1);
+            }
+            JsonNode snapshot = json(e.snapshot());
+            Instant now = Instant.parse(snapshot.at("/replay/simTime").asText());
+            List<String> times = new ArrayList<>();
+            snapshot.get("news").forEach(n -> times.add(n.get("publishedAt").asText()));
+            json(e.chart("agt_crypto", null)).get("bars").forEach(b -> times.add(b.get("time").asText()));
+            json(e.news(null, 100)).get("items").forEach(n -> times.add(n.get("publishedAt").asText()));
+            times.forEach(t -> assertFalse(Instant.parse(t).isAfter(now), t + " visible at " + now));
+            String all = e.snapshot();
+            if (step < 30) {
+                assertFalse(all.contains("Índices sobem após"), "news update before updatedAt");
+            }
+            if (step < 20) {
+                assertFalse(all.contains("news_003"));
+            }
+        }
+        assertTrue(e.snapshot().contains("Índices sobem após"));
+        events(e).forEach(x -> {
+            Instant at = Instant.parse(x.get("simTime").asText());
+            JsonNode published = x.at("/data/news/publishedAt");
+            if (!published.isMissingNode()) {
+                assertFalse(Instant.parse(published.asText()).isAfter(at));
+            }
+        });
+    }
+
+    @Test
+    void notesAreHiddenUntilKnownAndForOtherSessions() {
+        Engine e = engine();
+        VaultService vault = new VaultService(vaultDir);
+        vault.write("Pesquisas/futura.md", java.util.Map.of("conhecido_em", "2026-01-05T20:00:00Z"), "segredo");
+        vault.write("Pesquisas/sem_data.md", java.util.Map.of("autor", "x"), "segredo");
+        assertNull(e.note("Pesquisas/futura.md"));
+        assertNull(e.note("Pesquisas/sem_data.md"));
+
+        e.step(8);
+        String ref = json(e.hypotheses(null)).at("/items/0/noteRef").asText();
+        assertNotNull(e.note(ref));
+        e.restart();
+        e.step(8);
+        assertNull(e.note(ref), "note of the previous session may describe the future of this one");
+    }
+
+    @Test
+    void vaultRefusesPathsOutsideItsRootAndSymlinks() throws IOException {
+        VaultService vault = new VaultService(vaultDir);
+        for (String bad : List.of("../x.md", "a/../../x.md", "/etc/passwd", "a/b.txt", ".obsidian/x.md")) {
+            assertThrows(IllegalArgumentException.class, () -> vault.write(bad, java.util.Map.of(), "x"), bad);
+            assertTrue(vault.read(bad, Instant.MAX, "s").isEmpty());
+        }
+        Path outside = Files.createTempDirectory("outside");
+        Files.createSymbolicLink(vaultDir.resolve("link"), outside);
+        assertThrows(IllegalArgumentException.class, () -> vault.write("link/x.md", java.util.Map.of(), "x"));
+        assertFalse(VaultService.clean("<script> ![[x]] ```dataviewjs").matches(".*(<|!\\[|\\[\\[|```).*"));
+    }
+
+    @Test
+    void profitAndLossMatchesTheFills() {
+        Engine e = engine();
+        e.step(18);
+        List<JsonNode> fills = events(e, "ORDER_EXECUTED").stream()
+                .filter(x -> x.get("agentId").asText().equals("agt_crypto")).toList();
+        assertEquals(2, fills.size());
+        BigDecimal buy = new BigDecimal(fills.get(0).at("/data/fill/price").asText());
+        BigDecimal sell = new BigDecimal(fills.get(1).at("/data/fill/price").asText());
+        BigDecimal realized = sell.subtract(buy).multiply(new BigDecimal("0.002"))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal fees = new BigDecimal(fills.get(0).at("/data/fill/fee").asText())
+                .add(new BigDecimal(fills.get(1).at("/data/fill/fee").asText()));
+        JsonNode portfolio = json(e.agentDetail("agt_crypto")).get("portfolio");
+        assertEquals(realized.toPlainString(), portfolio.get("realizedPnl").asText());
+        assertEquals(fees.toPlainString(), portfolio.get("fees").asText());
+        assertEquals(new BigDecimal("50.00").add(realized).subtract(fees).toPlainString(),
+                portfolio.get("virtualBalance").asText());
+        assertEquals("0.00", portfolio.get("marginUsed").asText());
+    }
+
+    @Test
+    void limitsAndPausesRejectOrders() {
+        Engine e = engine();
+        e.step(26);
+        assertEquals("AGENT_LIMIT", json(e.agentDetail("agt_forex")).at("/orders/0/rejection/code").asText());
+
+        Engine paused = engine();
+        paused.restart();
+        paused.pauseAgent("agt_crypto", null);
+        paused.step(9);
+        assertEquals("AGENT_PAUSED", json(paused.agentDetail("agt_crypto")).at("/orders/0/rejection/code").asText());
+        paused.resumeAgent("agt_crypto", null);
+        assertEquals("NORMAL", json(paused.agentDetail("agt_crypto")).at("/agent/state").asText());
+
+        paused.restart();
+        paused.globalPause(true, null);
+        paused.step(9);
+        assertEquals("GLOBAL_PAUSE", json(paused.agentDetail("agt_crypto")).at("/orders/0/rejection/code").asText());
+        assertTrue(engine().snapshot().contains("\"globalPause\":true"), "global pause survives restart");
+    }
+
+    @Test
+    void globalLimitCountsEveryAgentMargin() {
+        Model.World w = new Model.World();
+        Model.Agent a = new Model.Agent();
+        a.agentId = "a";
+        for (String id : List.of("a", "b")) {
+            Model.Portfolio p = new Model.Portfolio();
+            p.marginUsed = new BigDecimal(id.equals("b") ? "295.00" : "0.00");
+            w.portfolios.put(id, p);
+            Model.Budget b = new Model.Budget();
+            b.limit = new BigDecimal("50.00");
+            w.budgets.put(id, b);
+        }
+        var spec = new io.github.blackxzin.tradingfloors.broker.BrokerAdapter.SymbolSpec("X", "CRYPTO",
+                BigDecimal.ONE, new BigDecimal("0.1"), new BigDecimal("0.1"), 1);
+        var broker = new SimulatorBroker(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO).status();
+        assertEquals("GLOBAL_LIMIT", Risk.check(w, a, spec, BigDecimal.ONE, BigDecimal.TEN, false, broker).code());
+        assertEquals("VOLUME_MIN",
+                Risk.check(w, a, spec, new BigDecimal("0.01"), BigDecimal.TEN, false, broker).code());
+        assertEquals("VOLUME_STEP",
+                Risk.check(w, a, spec, new BigDecimal("0.15"), BigDecimal.TEN, false, broker).code());
+        var real = new io.github.blackxzin.tradingfloors.broker.BrokerAdapter.Status("SIMULATOR", true,
+                io.github.blackxzin.tradingfloors.broker.BrokerAdapter.AccountMode.REAL, true, "");
+        assertEquals("REAL_ACCOUNT", Risk.check(w, a, spec, BigDecimal.ONE, BigDecimal.TEN, false, real).code());
+    }
+}

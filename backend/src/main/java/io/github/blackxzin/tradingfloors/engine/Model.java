@@ -1,0 +1,182 @@
+package io.github.blackxzin.tradingfloors.engine;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Mutable state of one replay session. Field names are the JSON names of the contract. */
+public final class Model {
+
+    private Model() {
+    }
+
+    public static final class World {
+        public String sessionId;
+        public String status = "PAUSED";
+        public int speed = 1;
+        public int step;
+        public Instant simTime;
+        public Instant startTime;
+        public Instant endTime;
+        public boolean globalPause;
+        public long lastSeq;
+        public int counter;
+        public List<Desk> desks = new ArrayList<>();
+        public List<Agent> agents = new ArrayList<>();
+        public Map<String, Portfolio> portfolios = new LinkedHashMap<>();
+        public Map<String, Budget> budgets = new LinkedHashMap<>();
+        public List<Order> orders = new ArrayList<>();
+        public List<Hypothesis> hypotheses = new ArrayList<>();
+        public List<TestRun> tests = new ArrayList<>();
+        public List<Message> messages = new ArrayList<>();
+        public Map<String, AgentRecord> records = new LinkedHashMap<>();
+        public Map<String, String> hypothesisKeys = new LinkedHashMap<>();
+
+        public Agent agent(String id) {
+            return agents.stream().filter(a -> a.agentId.equals(id)).findFirst().orElse(null);
+        }
+
+        public String nextId(String prefix) {
+            return prefix + "_" + sessionId.substring(4) + "_" + (++counter);
+        }
+
+        @JsonIgnore
+        public Replay getReplay() {
+            return new Replay(sessionId, status, simTime, speed, startTime, endTime);
+        }
+    }
+
+    public record Replay(String sessionId, String status, Instant simTime, int speed, Instant startTime,
+                         Instant endTime) {
+    }
+
+    public static final class Desk {
+        public String deskId;
+        public String floor;
+        public int index;
+    }
+
+    public static final class Agent {
+        public String agentId;
+        public String name;
+        public String personality;
+        public String specialty;
+        public String floor;
+        public String deskId;
+        public String state = "NORMAL";
+        public String activity = "WORKING";
+        public String strategyId;
+        public String symbol;
+        public BigDecimal sessionPnl = new BigDecimal("0.00");
+        public Instant joinedAt;
+        public String noteRef;
+    }
+
+    /** Private bookkeeping, shown only through the agent detail endpoint. */
+    public static final class AgentRecord {
+        public int closedTrades;
+        public BigDecimal peakPnl = BigDecimal.ZERO;
+        public BigDecimal maxDrawdown = BigDecimal.ZERO;
+        public int violations;
+        public String lastDecision;
+        public List<Map<String, Object>> stateHistory = new ArrayList<>();
+        public List<Map<String, Object>> budgetHistory = new ArrayList<>();
+        public List<Criterion> criteria = new ArrayList<>();
+    }
+
+    public static final class Position {
+        public String symbol;
+        public String side;
+        public BigDecimal volume;
+        public BigDecimal avgPrice;
+        public BigDecimal unrealizedPnl = new BigDecimal("0.00");
+        public BigDecimal margin;
+    }
+
+    public static final class Portfolio {
+        public String agentId;
+        public BigDecimal virtualBalance;
+        public BigDecimal realizedPnl = new BigDecimal("0.00");
+        public BigDecimal unrealizedPnl = new BigDecimal("0.00");
+        public BigDecimal fees = new BigDecimal("0.00");
+        public BigDecimal marginUsed = new BigDecimal("0.00");
+        public List<Position> positions = new ArrayList<>();
+    }
+
+    public static final class Budget {
+        public String agentId;
+        public String roundId;
+        public BigDecimal limit;
+        public BigDecimal balance;
+        public BigDecimal nextLimit;
+        public BigDecimal maxLoss;
+        public BigDecimal marginUsed = new BigDecimal("0.00");
+    }
+
+    public record Rejection(String code, String message) {
+    }
+
+    public static final class Order {
+        public String orderId;
+        public String clientOrderId;
+        public String agentId;
+        public String symbol;
+        public String side;
+        public BigDecimal volume;
+        public BigDecimal requestedPrice;
+        public BigDecimal avgFillPrice;
+        public String status;
+        public BigDecimal fees = new BigDecimal("0.00");
+        public Rejection rejection;
+        public String reason;
+        public String hypothesisId;
+        public String strategyId;
+        public int strategyVersion = 1;
+        public String broker = "SIMULATOR";
+        public Instant createdAt;
+        public Instant updatedAt;
+    }
+
+    public record Ref(String kind, String id) {
+    }
+
+    public record Message(String messageId, String fromAgentId, String toAgentId, String text, List<Ref> refs,
+                          Instant time) {
+    }
+
+    public static final class Hypothesis {
+        public String hypothesisId;
+        public String authorAgentId;
+        public String market;
+        public String title;
+        public String status;
+        public List<Ref> evidence = new ArrayList<>();
+        public List<String> testIds = new ArrayList<>();
+        public String noteRef;
+        public Instant updatedAt;
+    }
+
+    public record Metrics(int trades, BigDecimal netPnl, BigDecimal maxDrawdown, BigDecimal winRate) {
+    }
+
+    public static final class TestRun {
+        public String testId;
+        public String hypothesisId;
+        public String strategyId;
+        public int strategyVersion = 1;
+        public Instant startedAt;
+        public Instant finishedAt;
+        public Metrics development;
+        public Metrics evaluation;
+        public Boolean passed;
+        public String noteRef;
+    }
+
+    public record Criterion(String code, String label, String required, String current, boolean met) {
+    }
+}

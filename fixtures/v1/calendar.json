@@ -1,0 +1,21 @@
+[
+ {
+  "eventId": "cal_001",
+  "time": "2026-01-05T13:50:00Z",
+  "title": "Ata do banco central (fictício)",
+  "impact": "HIGH",
+  "markets": [
+   "GOLD",
+   "FOREX"
+  ]
+ },
+ {
+  "eventId": "cal_002",
+  "time": "2026-01-05T15:00:00Z",
+  "title": "Dados de emprego (fictício)",
+  "impact": "HIGH",
+  "markets": [
+   "INDICES"
+  ]
+ }
+]
