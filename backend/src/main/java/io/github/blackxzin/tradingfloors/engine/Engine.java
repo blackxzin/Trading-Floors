@@ -197,6 +197,7 @@ public class Engine {
         b.effectiveLimit = b.limit;
         world.budgets.put(id, b);
         world.records.put(id, new AgentRecord());
+        effective(a);
         vault.write(a.noteRef, frontmatter("agente_" + id, "agente", id, specialty, "backend"),
                 "# " + VaultService.clean(name) + "\n\n- Personalidade: " + VaultService.clean(personality)
                         + "\n- Especialidade: " + specialty + "\n");
@@ -570,8 +571,11 @@ public class Engine {
         }
         o.status = "SENT";
         emit("ORDER_SENT", a.agentId, o.orderId, map("order", o));
+        Budget budget = world.budgets.get(a.agentId);
+        BigDecimal stop = closing ? null
+                : Risk.stopLoss(side, price, volume, symbols.get(symbol), budget.maxLoss.subtract(budget.lossUsed));
         BrokerAdapter.Fill fill = broker.submit(new BrokerAdapter.Request(o.clientOrderId, symbol, side, volume,
-                price, world.simTime), symbols.get(symbol));
+                price, world.simTime, stop, null, closing ? positionId(a) : null), symbols.get(symbol));
         store.jdbc.update("INSERT INTO tf_fill (broker, fill_id) VALUES (?, ?)", o.broker, fill.fillId());
         o.status = "FILLED";
         o.avgFillPrice = fill.price();
@@ -581,6 +585,11 @@ public class Engine {
         book(a, o, fill, closing, executed);
         diary(a, record.lastDecision + " (preço " + fill.price().toPlainString() + ", custo " + fill.fee() + ")");
         return o;
+    }
+
+    private String positionId(Agent a) {
+        List<Position> positions = world.portfolios.get(a.agentId).positions;
+        return positions.isEmpty() ? null : positions.get(0).positionId;
     }
 
     private void book(Agent a, Order o, BrokerAdapter.Fill fill, boolean closing, String causeEventId) {
@@ -599,6 +608,8 @@ public class Engine {
             position.volume = fill.volume();
             position.avgPrice = fill.price();
             position.margin = Risk.margin(spec, fill.volume(), fill.price());
+            position.positionId = fill.positionId();
+            position.openClientOrderId = o.clientOrderId;
             p.positions.add(position);
         }
         recompute(a);

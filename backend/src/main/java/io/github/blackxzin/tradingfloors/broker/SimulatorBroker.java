@@ -40,7 +40,8 @@ public class SimulatorBroker implements BrokerAdapter {
             BigDecimal price = r.marketPrice().multiply(factor).setScale(5, RoundingMode.HALF_UP);
             BigDecimal fee = price.multiply(r.volume()).multiply(spec.contractSize()).multiply(feeBps)
                     .divide(BPS, 2, RoundingMode.HALF_UP);
-            return new Fill("fill_" + id, price, r.volume(), fee, r.time());
+            return new Fill("fill_" + id, price, r.volume(), fee, r.time(),
+                    r.positionId() == null ? id : r.positionId());
         });
     }
 

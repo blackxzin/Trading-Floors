@@ -22,6 +22,20 @@ public final class Risk {
         return diff.multiply(volume).multiply(spec.contractSize()).setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * Broker-side stop of an opening order: the price at which this position alone would lose what is left of the
+     * round's maximum loss. Rounded towards the entry (tighter). Null when nothing is left to lose.
+     */
+    public static BigDecimal stopLoss(String side, BigDecimal price, BigDecimal volume, SymbolSpec spec,
+            BigDecimal lossLeft) {
+        if (price == null || lossLeft == null || lossLeft.signum() <= 0) {
+            return null;
+        }
+        BigDecimal distance = lossLeft.divide(volume.multiply(spec.contractSize()), 5, RoundingMode.DOWN);
+        BigDecimal stop = "BUY".equals(side) ? price.subtract(distance) : price.add(distance);
+        return distance.signum() > 0 && stop.signum() > 0 ? stop : null;
+    }
+
     private static Model.Rejection no(String code, String message) {
         return new Model.Rejection(code, message);
     }

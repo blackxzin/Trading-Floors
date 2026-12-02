@@ -255,6 +255,9 @@ public final class Model {
         public BigDecimal avgPrice;
         public BigDecimal unrealizedPnl = new BigDecimal("0.00");
         public BigDecimal margin;
+        /** Broker position ticket and the order that opened it: how the account is reconciled. */
+        public String positionId;
+        public String openClientOrderId;
     }
 
     public static final class Portfolio {
