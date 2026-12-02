@@ -1,0 +1,9 @@
+.env
+*.env.local
+node_modules/
+dist/
+target/
+build/
+.gradle/
+.idea/
+vault/.obsidian/workspace*.json
