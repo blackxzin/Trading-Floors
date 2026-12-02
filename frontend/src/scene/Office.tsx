@@ -4,9 +4,17 @@ import { FLOOR_ORDER, FLOOR_HEIGHT, ROOFTOP_Y, groupDesksByFloor } from "./layou
 import { Floor } from "./Floor";
 import { AgentAvatar } from "./AgentAvatar";
 import { NightBackdrop } from "./NightBackdrop";
+import { TowerShell } from "./TowerShell";
+import { Lobby } from "./Lobby";
+import { CityGround } from "./CityGround";
 import { Rooftop } from "./Rooftop";
 import { ElevatorShaft } from "./ElevatorShaft";
 import { Dashboard } from "./Dashboard";
+
+// Visual-only ground floor below the trading floors (no agents/desks): Boss's art direction adds
+// a lobby/reception below floor 0 while the agent-occupied floors (layout.ts's FLOOR_ORDER) stay
+// unchanged, so this is purely an extra slab in the exterior shell, not a new FloorId.
+const LOBBY_Y = -FLOOR_HEIGHT;
 
 export function Office({
   onOpenPc,
@@ -35,7 +43,10 @@ export function Office({
 
   return (
     <group>
-      <NightBackdrop topY={ROOFTOP_Y} />
+      <NightBackdrop />
+      <TowerShell baseY={LOBBY_Y} topY={ROOFTOP_Y} />
+      <CityGround />
+      <Lobby y={LOBBY_Y} />
       <ElevatorShaft topY={ROOFTOP_Y} />
       {FLOOR_ORDER.map((floor, i) => (
         <group key={floor.id}>

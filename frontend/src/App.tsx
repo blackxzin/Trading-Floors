@@ -32,11 +32,11 @@ export default function App() {
   return (
     <>
       <SceneErrorBoundary>
-        <Canvas camera={{ position: [18, 20, 24], fov: 50 }}>
-          <color attach="background" args={["#0d0d12"]} />
-          <hemisphereLight args={["#fff0d2", "#473624", 0.9]} />
-          <ambientLight intensity={0.8} />
-          <directionalLight position={[4, 18, 8]} intensity={1.2} />
+        <Canvas camera={{ position: [13, 9, 22], fov: 45 }}>
+          <color attach="background" args={["#05060d"]} />
+          <hemisphereLight args={["#fff0d2", "#473624", 0.7]} />
+          <ambientLight intensity={0.5} />
+          <directionalLight position={[4, 18, 8]} intensity={0.9} />
           <Office
             onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })}
             onOpenTv={() => setPanel({ kind: "tv" })}

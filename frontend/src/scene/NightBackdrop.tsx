@@ -1,13 +1,61 @@
+import { useMemo } from "react";
 import { Stars } from "@react-three/drei";
-import { FLOOR_HEIGHT } from "./layout";
+import * as THREE from "three";
 
-// Mood only, nothing copied: a night skyline behind an original glass tower cross-section, per
-// Boss's art direction (no logos/names/layout from any reference). Stars is drei's built-in
-// starfield (not a third-party asset — see docs/ASSETS.md).
+// Mood only, nothing copied: twilight sky + distant city, per Boss's art direction (no
+// logos/names/layout from any reference). Everything here is procedural geometry/vertex-color —
+// no texture or HDRI asset is used (see docs/ASSETS.md). Stars is drei's built-in starfield.
+const GLOW = new THREE.Color("#ff9a66");
+const MID = new THREE.Color("#3c4a7d");
+const TOP = new THREE.Color("#05060d");
+
+function SkyDome() {
+  const geometry = useMemo(() => {
+    const geo = new THREE.SphereGeometry(85, 32, 20);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i += 1) {
+      const t = THREE.MathUtils.clamp((pos.getY(i) / 85 + 1) / 2, 0, 1);
+      if (t < 0.12) c.copy(GLOW).lerp(MID, t / 0.12);
+      else c.copy(MID).lerp(TOP, (t - 0.12) / 0.88);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }, []);
+
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial vertexColors side={THREE.BackSide} fog={false} />
+    </mesh>
+  );
+}
+
+const HILLS = [
+  { x: -38, z: -55, w: 40, h: 7 }, { x: 6, z: -60, w: 55, h: 9 }, { x: 46, z: -50, w: 36, h: 6 },
+];
+
+function Hills() {
+  return (
+    <>
+      {HILLS.map((hill, i) => (
+        <mesh key={i} position={[hill.x, hill.h / 2 - 1.5, hill.z]}>
+          <boxGeometry args={[hill.w, hill.h, 10]} />
+          <meshBasicMaterial color="#0b0e17" />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
 const SKYLINE = [
   { x: -14, z: -16, w: 2.2, h: 10 }, { x: -9, z: -18, w: 1.6, h: 14 }, { x: -4, z: -20, w: 2.6, h: 8 },
   { x: 5, z: -19, w: 2, h: 16 }, { x: 10, z: -17, w: 1.8, h: 11 }, { x: 15, z: -15, w: 2.4, h: 13 },
-  { x: -17, z: -10, w: 1.8, h: 9 }, { x: 17, z: -9, w: 1.6, h: 7 },
+  { x: -17, z: -10, w: 1.8, h: 9 }, { x: 17, z: -9, w: 1.6, h: 7 }, { x: -24, z: -24, w: 2, h: 12 },
+  { x: 24, z: -22, w: 2.2, h: 15 }, { x: -30, z: -34, w: 2.6, h: 10 }, { x: 30, z: -30, w: 2.4, h: 9 },
 ];
 
 function LitWindows({ w, h }: { w: number; h: number }) {
@@ -32,17 +80,9 @@ function LitWindows({ w, h }: { w: number; h: number }) {
   );
 }
 
-export function NightBackdrop({ topY }: { topY: number }) {
+function DistantSkyline() {
   return (
-    <group>
-      <Stars radius={80} depth={40} count={1800} factor={3} fade speed={0.3} />
-
-      {/* grounds the distant skyline so it reads as sitting on the city, not floating in the sky */}
-      <mesh position={[0, -0.03, -14]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[70, 36]} />
-        <meshStandardMaterial color="#0a0c10" roughness={1} />
-      </mesh>
-
+    <>
       {SKYLINE.map((b, i) => (
         <group key={i} position={[b.x, b.h / 2, b.z]}>
           <mesh>
@@ -52,28 +92,62 @@ export function NightBackdrop({ topY }: { topY: number }) {
           <LitWindows w={b.w} h={b.h} />
         </group>
       ))}
+    </>
+  );
+}
 
-      {/* Glass cross-section shell wrapping the tower, with brass/gold trim at each slab edge. */}
-      <mesh position={[0, topY / 2, 0]}>
-        <boxGeometry args={[11.4, topY + 2, 9.4]} />
-        <meshPhysicalMaterial color="#8fb4c8" transparent opacity={0.08} roughness={0.15} metalness={0.1} side={2} />
-      </mesh>
-      {Array.from({ length: Math.round(topY / FLOOR_HEIGHT) + 1 }, (_, i) => i * FLOOR_HEIGHT - 0.05).map((y) => (
-        <group key={y}>
-          {[-4, 4].map((z) => (
-            <mesh key={`z${z}`} position={[0, y, z]}>
-              <boxGeometry args={[10, 0.12, 0.16]} />
-              <meshStandardMaterial color="#caa14b" metalness={0.7} roughness={0.3} />
-            </mesh>
-          ))}
-          {[-5, 5].map((x) => (
-            <mesh key={`x${x}`} position={[x, y, 0]}>
-              <boxGeometry args={[0.16, 0.12, 8]} />
-              <meshStandardMaterial color="#caa14b" metalness={0.7} roughness={0.3} />
-            </mesh>
-          ))}
-        </group>
-      ))}
+// A dense field of warm/white pinpoint city lights out to the horizon, instanced for perf
+// (thousands of individual meshes would tank frame rate; one draw call does not).
+function CityLightsField() {
+  const { geometry, warm } = useMemo(() => {
+    const count = 1400;
+    const geo = new THREE.PlaneGeometry(0.1, 0.1);
+    const dummy = new THREE.Object3D();
+    const colorArray = new Float32Array(count * 3);
+    const warmColor = new THREE.Color("#ffd9a0");
+    const whiteColor = new THREE.Color("#dff0ff");
+    for (let i = 0; i < count; i += 1) {
+      const c = Math.random() < 0.7 ? warmColor : whiteColor;
+      colorArray[i * 3] = c.r;
+      colorArray[i * 3 + 1] = c.g;
+      colorArray[i * 3 + 2] = c.b;
+    }
+    return { geometry: geo, warm: { dummy, colorArray, count } };
+  }, []);
+
+  const ref = useMemo(() => {
+    const mesh = new THREE.InstancedMesh(
+      geometry,
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }),
+      warm.count,
+    );
+    for (let i = 0; i < warm.count; i += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 20 + Math.random() * 60;
+      const x = Math.cos(angle) * radius;
+      const z = -Math.abs(Math.sin(angle) * radius) - 10;
+      const y = Math.random() * 3 - 0.5;
+      warm.dummy.position.set(x, y, z);
+      warm.dummy.scale.setScalar(0.6 + Math.random() * 1.4);
+      warm.dummy.updateMatrix();
+      mesh.setMatrixAt(i, warm.dummy.matrix);
+    }
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(warm.colorArray, 3);
+    mesh.instanceMatrix.needsUpdate = true;
+    return mesh;
+  }, [geometry, warm]);
+
+  return <primitive object={ref} />;
+}
+
+export function NightBackdrop() {
+  return (
+    <group>
+      <SkyDome />
+      <Stars radius={82} depth={30} count={1200} factor={1.6} fade speed={0.2} />
+      <Hills />
+      <DistantSkyline />
+      <CityLightsField />
     </group>
   );
 }

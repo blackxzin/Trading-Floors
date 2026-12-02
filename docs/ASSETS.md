@@ -2,9 +2,11 @@
 
 No third-party 3D models, textures, fonts or audio are used anywhere in `frontend/`. Every object
 in the 3D scene (desks, PCs, characters, the elevator, the rooftop lounge, the tower exterior
-shell, the skyline silhouette) is built from Three.js/React Three Fiber primitives (box, cylinder,
-sphere, cone, dodecahedron, plane geometries with standard/physical materials), procedurally
-generated and styled in code.
+shell, the lobby, the ground-level street/trees/cars, the skyline silhouette, the sky) is built
+from Three.js/React Three Fiber primitives (box, cylinder, sphere, cone, dodecahedron, plane
+geometries with standard/physical/basic materials, instanced meshes for the distant city lights),
+procedurally generated and styled in code. The twilight sky dome (`scene/NightBackdrop.tsx`) is a
+single sphere geometry with per-vertex colors computed at runtime (no HDRI/skybox texture asset).
 
 `@react-three/drei`'s `<Stars>` and `<Text>` components are code (npm packages, MIT-licensed, part
 of the project's existing dependencies — see `frontend/package.json`), not downloaded art assets:

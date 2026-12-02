@@ -31,8 +31,8 @@ export function CameraRig({
 
   useEffect(() => {
     if (mode !== "orbit") return;
-    const y = floorIndex < 0 ? 6 : floorIndex * FLOOR_HEIGHT + 1.25;
-    if (floorIndex < 0) camera.position.set(18, 20, 24);
+    const y = floorIndex < 0 ? 8 : floorIndex * FLOOR_HEIGHT + 1.25;
+    if (floorIndex < 0) camera.position.set(13, 9, 22);
     else camera.position.set(7, y + 3.5, 10);
     orbitRef.current?.target.set(0, y, 0);
     orbitRef.current?.update();
