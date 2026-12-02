@@ -115,6 +115,23 @@ describe("PcPanel", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
   });
 
+  it("QA: a hung chart request (bounded fetch rejects) shows an error + retry instead of spinning forever", async () => {
+    vi.mocked(api.agent).mockResolvedValue(detail({ agent: { ...detail().agent, symbol: "BTCUSD" } }));
+    vi.mocked(api.agentChart).mockRejectedValueOnce(new Error("request timed out: /agents/agt_crypto/chart"));
+    render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText(/request timed out/)).toBeInTheDocument());
+    expect(screen.queryByText("loading…")).not.toBeInTheDocument();
+
+    vi.mocked(api.agentChart).mockResolvedValueOnce({
+      bars: [{ time: "t", open: "1", high: "1", low: "1", close: "42000.00" }],
+      fills: [],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "retry" }));
+    await waitFor(() => expect(api.agentChart).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText(/42000\.00/)).toBeInTheDocument());
+  });
+
   it("is a labeled, focused dialog that closes on Escape and restores focus to the opener", async () => {
     vi.mocked(api.agent).mockResolvedValue(detail());
     const opener = document.createElement("button");

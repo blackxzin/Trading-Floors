@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api } from "../api/client";
 import type { AgentChart, AgentDetail, RawFill } from "../api/types";
 import { Panel } from "./Panel";
 
@@ -39,12 +39,15 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
   const [detail, setDetail] = useState<AgentDetail | null>(null);
   const [chart, setChart] = useState<AgentChart | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setDetail(null);
     setChart(null);
     setError(null);
+    setChartError(null);
     api
       .agent(agentId)
       .then((d) => {
@@ -55,19 +58,24 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
         api
           .agentChart(agentId, symbol)
           .then((c) => !cancelled && setChart(c))
-          .catch(() => {}); // chart/fills are a nice-to-have on top of the agent summary above
+          // QA: the backend can hang on this endpoint (zero bytes, no error) — a bounded fetch
+          // (api/client.ts) turns that into a catchable error instead of spinning forever.
+          .catch((e) => !cancelled && setChartError(e instanceof Error ? e.message : "could not load chart"));
       })
-      .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : "could not load agent"));
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "could not load agent"));
     return () => {
       cancelled = true;
     };
-  }, [agentId]);
+  }, [agentId, retryToken]);
 
   return (
     <Panel label="agent PC" busy={!detail && !error} onClose={onClose}>
       {error && (
         <p className="panel-error" role="alert">
-          {error}
+          {error}{" "}
+          <button type="button" className="panel-link-button" onClick={() => setRetryToken((t) => t + 1)}>
+            retry
+          </button>
         </p>
       )}
       {!detail && !error && <p>loading…</p>}
@@ -111,7 +119,15 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
           </section>
           <section>
             <b>chart</b>
-            {!chart && detail.agent.symbol && <p>loading…</p>}
+            {!chart && !chartError && detail.agent.symbol && <p>loading…</p>}
+            {chartError && (
+              <p className="panel-error" role="alert">
+                {chartError}{" "}
+                <button type="button" className="panel-link-button" onClick={() => setRetryToken((t) => t + 1)}>
+                  retry
+                </button>
+              </p>
+            )}
             {chart && (() => {
               const fills = chart.fills.map(normalizeFill);
               return (

@@ -7,21 +7,51 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`);
-  if (!res.ok) throw await toApiError(res);
-  return res.json() as Promise<T>;
+// QA: a backend thread-pool stall can accept the TCP connection and then never answer (zero
+// bytes, no error) — a bare `fetch` with no timeout leaves a panel spinning "loading…" forever.
+// Every GET is bounded so a hang always surfaces as a catchable, retryable error instead.
+export const DEFAULT_TIMEOUT_MS = 8000;
+
+export class TimeoutError extends Error {
+  constructor(path: string) {
+    super(`request timed out: ${path}`);
+  }
+}
+
+async function get<T>(path: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}${path}`, { signal: controller.signal });
+    if (!res.ok) throw await toApiError(res);
+    return (await res.json()) as T;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw new TimeoutError(path);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Section 5: every POST needs Idempotency-Key; repeating the same key is safe, so a dropped
 // response can be retried with the same key without double-applying the command.
-async function post(path: string, body: unknown = {}): Promise<void> {
-  const res = await fetch(`${BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw await toApiError(res);
+async function post(path: string, body: unknown = {}, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw await toApiError(res);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw new TimeoutError(path);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function toApiError(res: Response): Promise<ApiError> {
