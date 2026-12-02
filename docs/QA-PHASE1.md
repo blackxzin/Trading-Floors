@@ -1,0 +1,23 @@
+# QA — Fase 1 local
+
+Base verificada: `4733fc5` (interface/arte) e `ff717ae` (regressão L07). Modo local, sem credenciais ou conexão externa. A captura 3D foi produzida pelo Deve front end 2 em navegador com WebGL; o navegador privado do QA não oferece WebGL2, então a interação 3D não foi repetida nele.
+
+| Caso | Resultado | Evidência / limite |
+| --- | --- | --- |
+| L01 | Passou | README sobe API, PostgreSQL e Vite; quatro agentes Lab e quatro andares no snapshot e nas capturas; painéis HTML funcionam sem WebGL. |
+| L02 | Parcial | Câmera por andar, seguir agente e painéis observados em capturas/UI; movimento em primeira pessoa e clique em cada objeto 3D não foram exercitados pelo QA. |
+| L03 | Passou | Pausar, avançar, velocidade e reinício conferidos no REST e na UI; 97 snapshots do replay seguiram o relógio e a ordem. |
+| L04 | Passou no modo local | Preços, notícias, atualizações e notas futuras não apareceram antes do horário; nota sem `conhecido_em` ficou oculta. Não há prompt de LLM na fase 1. |
+| L05 | Passou | Manchete, conversa, hipótese e nota do vault conferidas na API/TV/mural; PC mostra P&L, fills e taxas. A nota abre em Markdown no painel; abertura nativa do `obsidian://` não foi confirmada no navegador privado. |
+| L06 | Passou | Um `AGENT_PROMOTED`, um `ROOKIE_JOINED`, cinco agentes após passo 52; duplicata/reinício não criam outro novato. `promotion-elevator.png` e `promotion-step-52.png` mostram a rota e o estado final; movimento foi observado pelo Deve front end 2. |
+| L07 | Passou com simulação | Teste injeta falha no listener após commit e confirma evento, promoção, novato e sequência após recriar Engine; teste de WebSocket confirma reenvio por `seq`. Não foi usado kill real no intervalo commit/publicação. |
+| L08 | Passou | TV e mural exibiram estados vazios antes dos eventos e atualizaram depois. Falha de feed externo pertence à fase 3. |
+| S01 | Passou | Testes e chamadas REST recusam Origin/Host inválidos, corpo/comando inválido e WS de origem estranha. |
+| S02 | Não aplicável ainda | Fase 1 não recebe credenciais; teste canário deve rodar quando existir conexão de corretora. |
+| S03 | Parcial | Teste unitário recusa `REAL` no risco/simulador. MT5/Binance reais e troca de conta pertencem à integração futura. |
+| S04 | Parcial | Limite global e promoção idempotente têm testes; corrida de duas ordens concorrentes no teto não foi injetada nesta fase. |
+| S05 | Parcial | Markdown/HTML externo sanitizado em teste. Feed XML externo e LLM não existem no fluxo local da fase 1. |
+| S06 | Passou | Testes de travessia, caminho absoluto, symlink e nota ativa; API não lê fora do vault. |
+| S07 | Passou no modo local | Testes e 97 snapshots não expõem dados futuros em REST/WS/vault/UI; prompt de LLM não existe na fase 1. |
+
+Verificação final: backend `./gradlew test --offline --rerun-tasks` (17/17), frontend `npm test` (41/41), `npm run build` (passou). O teste de SceneErrorBoundary imprime `no WebGL2` esperado no stderr e termina verde. O build avisa bundle acima de 500 KB; FPS não foi medido. O banco isolado `tradingfloors_qa` e `/tmp/tf-qa-vault` foram criados pelo QA e permanecem para retestes; os serviços de teste do QA foram parados.
