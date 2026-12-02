@@ -8,6 +8,11 @@ import java.util.Optional;
  * Broker boundary. Implementations must fail closed: only a verified DEMO account with a known state may
  * accept orders, and {@link #submit} must be idempotent by {@code clientOrderId} (never blind retry:
  * reconcile with {@link #find} first).
+ *
+ * <p>Caller's sequence for any external broker: (1) persist {@code clientOrderId} and commit; (2) check
+ * {@link #status} accepts orders; (3) {@code submit} outside any transaction or engine lock; (4) with no
+ * answer, mark UNKNOWN, block new orders and reconcile with {@code find}. The phase 1 engine only does this
+ * for the in-memory simulator inside one transaction (see ADR 002).
  */
 public interface BrokerAdapter {
 

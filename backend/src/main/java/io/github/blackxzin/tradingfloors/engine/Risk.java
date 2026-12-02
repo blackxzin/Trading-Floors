@@ -44,7 +44,8 @@ public final class Risk {
         if (agent.state.equals("REVIEW")) {
             return no("AGENT_IN_REVIEW", "Agente em revisão não envia ordens.");
         }
-        if (spec == null || price == null || price.signum() <= 0) {
+        if (spec == null || spec.volumeStep() == null || spec.volumeStep().signum() <= 0 || price == null
+                || price.signum() <= 0) {
             return no("ACCOUNT_STATE_UNCERTAIN", "Sem cotação para o símbolo.");
         }
         if (volume == null || volume.compareTo(spec.volumeMin()) < 0) {
