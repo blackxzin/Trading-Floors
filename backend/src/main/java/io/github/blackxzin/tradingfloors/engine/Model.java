@@ -161,6 +161,13 @@ public final class Model {
     public static final class World {
         public Rules rules = new Rules();
         public Round round;
+        public String mode = "REPLAY";
+        /** Why the backend latched the global pause; null when a person paused or nothing is paused. */
+        public String haltReason;
+        /** Daily loss reached: close every position. */
+        public boolean flatten;
+        public String day;
+        public BigDecimal dayEquity;
         public String sessionId;
         public String status = "PAUSED";
         public int speed = 1;
@@ -303,6 +310,10 @@ public final class Model {
         public String strategyId;
         public int strategyVersion = 1;
         public String broker = "SIMULATOR";
+        /** The send intent, persisted before the broker is called. */
+        public boolean closing;
+        public BigDecimal stopLoss;
+        public String positionId;
         public Instant createdAt;
         public Instant updatedAt;
     }

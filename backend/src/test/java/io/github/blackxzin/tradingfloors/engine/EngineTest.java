@@ -26,51 +26,12 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class EngineTest {
-
-    static final Path FIXTURES = Path.of("../fixtures/v1");
-
-    @TempDir
-    Path vaultDir;
-
-    final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-            .registerModule(new com.fasterxml.jackson.databind.module.SimpleModule()
-                    .addSerializer(BigDecimal.class, new io.github.blackxzin.tradingfloors.App.DecimalAsString()));
-    DriverManagerDataSource dataSource;
-
-    @BeforeEach
-    void database() {
-        dataSource = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
-                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
-        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
-    }
-
-    Store store() {
-        return new Store(new JdbcTemplate(dataSource),
-                new TransactionTemplate(new DataSourceTransactionManager(dataSource)), mapper);
-    }
+class EngineTest extends EngineTestSupport {
 
     /** A new engine over the same database and vault is a server restart. */
     Engine engine() {
         return new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
                 new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC());
-    }
-
-    JsonNode json(String s) {
-        try {
-            return mapper.readTree(s);
-        } catch (IOException e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    List<JsonNode> events(Engine e) {
-        return store().eventsAfter(e.sessionId(), 0).stream().map(x -> json(x.envelope())).toList();
-    }
-
-    List<JsonNode> events(Engine e, String type) {
-        return events(e).stream().filter(x -> x.get("type").asText().equals(type)).toList();
     }
 
     @Test
@@ -712,5 +673,18 @@ class EngineTest {
         var real = new io.github.blackxzin.tradingfloors.broker.BrokerAdapter.Status("SIMULATOR", true,
                 io.github.blackxzin.tradingfloors.broker.BrokerAdapter.AccountMode.REAL, true, "");
         assertEquals("REAL_ACCOUNT", Risk.check(w, a, spec, BigDecimal.ONE, BigDecimal.TEN, false, real).code());
+    }
+
+    @Test
+    void enteringReviewClosesTheOpenPosition() {
+        Engine e = engine();
+        e.placeOrder("agt_crypto", "BUY", new BigDecimal("0.001"));
+        e.placeOrder("agt_crypto", "BUY", new BigDecimal("0.0001"));
+        JsonNode snapshot = json(e.snapshot());
+        for (JsonNode p : snapshot.get("portfolios")) {
+            assertEquals(0, p.get("positions").size());
+        }
+        assertEquals(1, events(e, "REVIEW_STARTED").size());
+        assertEquals(2, events(e, "ORDER_EXECUTED").size());
     }
 }

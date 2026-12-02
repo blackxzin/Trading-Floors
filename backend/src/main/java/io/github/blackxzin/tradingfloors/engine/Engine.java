@@ -21,6 +21,7 @@ import io.github.blackxzin.tradingfloors.engine.Model.World;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -64,12 +66,29 @@ public class Engine {
     private World world;
     private double accumulated;
 
+    // LIVE mode only (null in replay)
+    private final LiveSettings live;
+    private final LiveMarket market;
+    /** Order ids whose intent is committed and that were not handed to the broker yet. Lost on restart on purpose. */
+    private final java.util.Deque<String> queue = new java.util.ArrayDeque<>();
+    private BrokerAdapter.Status linkStatus;
+    private boolean reconciled;
+    private String blockReason = "Aguardando a primeira reconciliação.";
+
     public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock) {
         this(store, fixtures, vault, broker, clock, new Model.Rules());
     }
 
     public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock,
             Model.Rules rules) {
+        this(store, fixtures, vault, broker, clock, rules, null);
+    }
+
+    /** {@code live} non-null: real-time mode against an external broker; replay controls are refused. */
+    public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock,
+            Model.Rules rules, LiveSettings live) {
+        this.live = live;
+        this.market = live == null ? null : new LiveMarket(live);
         rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
         this.rules = rules;
         this.store = store;
@@ -83,9 +102,9 @@ public class Engine {
             world.rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
         }
         // a session stored by an older version has no round: start a new one
-        if (world == null || world.round == null) {
-            restart();
-        } else if (world.status.equals("RUNNING")) {
+        if (world == null || world.round == null || !mode().equals(world.mode)) {
+            newSession();
+        } else if (live == null && world.status.equals("RUNNING")) {
             // a restarted server never resumes by itself
             change(() -> {
                 world.status = "PAUSED";
@@ -139,12 +158,33 @@ public class Engine {
     // ------------------------------------------------------------------ replay commands
 
     public synchronized void restart() {
+        replayOnly();
+        newSession();
+    }
+
+    public boolean isLive() {
+        return live != null;
+    }
+
+    private String mode() {
+        return live == null ? "REPLAY" : "LIVE";
+    }
+
+    private void replayOnly() {
+        if (live != null) {
+            throw new InvalidRequest("Controle de replay não existe no modo ao vivo.");
+        }
+    }
+
+    private void newSession() {
         change(() -> {
             World w = new World();
             w.sessionId = "ses_" + UUID.randomUUID().toString().substring(0, 8);
-            w.startTime = fixtures.startTime();
-            w.endTime = fixtures.endTime();
+            w.mode = mode();
+            w.startTime = live == null ? fixtures.startTime() : Instant.now(clock);
+            w.endTime = live == null ? fixtures.endTime() : w.startTime.plus(Duration.ofDays(1));
             w.simTime = w.startTime;
+            w.status = live == null ? "PAUSED" : "RUNNING";
             w.rules = rules;
             w.round = round(w, 1);
             for (String floor : FLOORS) {
@@ -167,6 +207,10 @@ public class Engine {
     }
 
     private Round round(World w, int index) {
+        if (live != null) {
+            return new Round("round_" + index, index, w.simTime,
+                    w.simTime.plus(live.barLength().multipliedBy(w.rules.roundSteps)), "OPEN");
+        }
         int from = (index - 1) * w.rules.roundSteps;
         return new Round("round_" + index, index, fixtures.timeOfStep(from),
                 fixtures.timeOfStep(Math.min(from + w.rules.roundSteps, fixtures.totalSteps())), "OPEN");
@@ -205,10 +249,12 @@ public class Engine {
     }
 
     public synchronized void play() {
+        replayOnly();
         setStatus("RUNNING");
     }
 
     public synchronized void pause() {
+        replayOnly();
         setStatus("PAUSED");
     }
 
@@ -223,6 +269,7 @@ public class Engine {
     }
 
     public synchronized void speed(int speed) {
+        replayOnly();
         if (!SPEEDS.contains(speed)) {
             throw new InvalidRequest("speed deve ser um de " + SPEEDS);
         }
@@ -233,6 +280,7 @@ public class Engine {
     }
 
     public synchronized void step(int steps) {
+        replayOnly();
         if (steps < 1 || steps > 1000) {
             throw new InvalidRequest("steps deve ficar entre 1 e 1000");
         }
@@ -249,7 +297,7 @@ public class Engine {
 
     /** Called every 250 ms; {@code speed} is simulation steps per real second. */
     public synchronized void tick() {
-        if (!world.status.equals("RUNNING")) {
+        if (live != null || !world.status.equals("RUNNING")) {
             return;
         }
         accumulated += world.speed * 0.25;
@@ -530,7 +578,7 @@ public class Engine {
     /** {@code forced}: a reduce-only close by the backend, allowed under pauses but never with an uncertain broker. */
     private Order submit(Agent a, String symbol, String side, BigDecimal volume, String reason, String hypothesisId,
             boolean closing, boolean forced) {
-        BigDecimal price = fixtures.price(symbol, world.simTime);
+        BigDecimal price = price(symbol, side);
         Order o = new Order();
         o.orderId = world.nextId("ord");
         o.clientOrderId = world.sessionId + "-" + o.orderId;
@@ -545,14 +593,25 @@ public class Engine {
         o.strategyId = a.strategyId;
         o.createdAt = world.simTime;
         o.updatedAt = world.simTime;
+        o.broker = live == null ? o.broker : brokerStatus().broker();
+        o.closing = closing;
         world.orders.add(o);
         store.jdbc.update("INSERT INTO tf_order (client_order_id, session_id, order_id) VALUES (?, ?, ?)",
                 o.clientOrderId, world.sessionId, o.orderId);
         emit("ORDER_PROPOSED", a.agentId, o.orderId, map("order", o));
 
         AgentRecord record = world.records.get(a.agentId);
-        Model.Rejection rejection = forced ? Risk.checkForcedClose(price, broker.status())
-                : Risk.check(world, a, symbols.get(symbol), volume, price, closing, broker.status());
+        Model.Rejection rejection = forced ? Risk.checkForcedClose(price, brokerStatus())
+                : Risk.check(world, a, spec(symbol), volume, price, closing, brokerStatus());
+        Budget budget = world.budgets.get(a.agentId);
+        BigDecimal stop = rejection != null || closing ? null
+                : Risk.stopLoss(side, price, volume, spec(symbol), budget.maxLoss.subtract(budget.lossUsed));
+        if (rejection == null && !closing && stop == null) {
+            rejection = new Model.Rejection("MAX_LOSS", "Sem margem de perda para definir o stop.");
+        }
+        if (rejection == null && live != null) {
+            rejection = liveGate(a, symbol, closing);
+        }
         if (rejection != null) {
             o.status = "REJECTED";
             o.rejection = rejection;
@@ -570,21 +629,35 @@ public class Engine {
             return o;
         }
         o.status = "SENT";
+        o.stopLoss = stop;
+        o.positionId = closing ? positionId(a) : null;
         emit("ORDER_SENT", a.agentId, o.orderId, map("order", o));
-        Budget budget = world.budgets.get(a.agentId);
-        BigDecimal stop = closing ? null
-                : Risk.stopLoss(side, price, volume, symbols.get(symbol), budget.maxLoss.subtract(budget.lossUsed));
-        BrokerAdapter.Fill fill = broker.submit(new BrokerAdapter.Request(o.clientOrderId, symbol, side, volume,
-                price, world.simTime, stop, null, closing ? positionId(a) : null), symbols.get(symbol));
+        if (live != null) {
+            // phase 1 of 2: the intent is committed with this transaction; dispatch() sends it afterwards
+            queue.add(o.orderId);
+            return o;
+        }
+        filled(a, o, broker.submit(request(o), spec(symbol)));
+        return o;
+    }
+
+    private BrokerAdapter.Request request(Order o) {
+        return new BrokerAdapter.Request(o.clientOrderId, o.symbol, o.side, o.volume, o.requestedPrice, o.createdAt,
+                o.stopLoss, null, o.positionId);
+    }
+
+    private void filled(Agent a, Order o, BrokerAdapter.Fill fill) {
         store.jdbc.update("INSERT INTO tf_fill (broker, fill_id) VALUES (?, ?)", o.broker, fill.fillId());
         o.status = "FILLED";
         o.avgFillPrice = fill.price();
         o.fees = fill.fee();
-        record.lastDecision = (closing ? "Fechou " : "Abriu ") + symbol + ": " + reason;
+        o.updatedAt = world.simTime;
+        String verb = o.closing ? "Fechou " : "Abriu ";
+        world.records.get(a.agentId).lastDecision = verb + o.symbol + ": " + o.reason;
         String executed = emit("ORDER_EXECUTED", a.agentId, o.orderId, map("order", o, "fill", fill));
-        book(a, o, fill, closing, executed);
-        diary(a, record.lastDecision + " (preço " + fill.price().toPlainString() + ", custo " + fill.fee() + ")");
-        return o;
+        String decision = world.records.get(a.agentId).lastDecision;
+        book(a, o, fill, o.closing, executed);
+        diary(a, decision + " (preço " + fill.price().toPlainString() + ", custo " + fill.fee() + ")");
     }
 
     private String positionId(Agent a) {
@@ -594,11 +667,16 @@ public class Engine {
 
     private void book(Agent a, Order o, BrokerAdapter.Fill fill, boolean closing, String causeEventId) {
         Portfolio p = world.portfolios.get(a.agentId);
-        SymbolSpec spec = symbols.get(o.symbol);
+        SymbolSpec spec = spec(o.symbol);
         p.fees = p.fees.add(fill.fee());
         BigDecimal realized = BigDecimal.ZERO;
         if (closing) {
-            Position position = p.positions.remove(0);
+            Position position = p.positions.stream().filter(x -> Objects.equals(x.positionId, o.positionId))
+                    .findFirst().orElse(null);
+            if (position == null) {
+                return; // already booked
+            }
+            p.positions.remove(position);
             realized = Risk.pnl(position.side, position.avgPrice, fill.price(), position.volume, spec);
             p.realizedPnl = p.realizedPnl.add(realized);
         } else {
@@ -625,8 +703,12 @@ public class Engine {
         BigDecimal unrealized = new BigDecimal("0.00");
         BigDecimal margin = new BigDecimal("0.00");
         for (Position position : p.positions) {
-            position.unrealizedPnl = Risk.pnl(position.side, position.avgPrice,
-                    fixtures.price(position.symbol, world.simTime), position.volume, symbols.get(position.symbol));
+            BigDecimal mark = price(position.symbol, null);
+            // no live quote: keep the last known value
+            if (mark != null && spec(position.symbol) != null) {
+                position.unrealizedPnl = Risk.pnl(position.side, position.avgPrice, mark, position.volume,
+                        spec(position.symbol));
+            }
             unrealized = unrealized.add(position.unrealizedPnl);
             margin = margin.add(position.margin);
         }
@@ -739,6 +821,24 @@ public class Engine {
         vault.write(note, front, "# Revisão " + r.reviewId + "\n\n" + VaultService.clean(reason) + "\n");
         rule(a, "REVIEW", code, reason, causeEventId);
         emit("REVIEW_STARTED", a.agentId, r.reviewId, map("reviewId", r.reviewId, "reason", reason, "noteRef", note));
+        forceClose(a, "Entrada em revisão");
+    }
+
+    /** Reduce-only close decided by the backend. Does nothing while the broker or an order of the agent is unknown. */
+    private void forceClose(Agent a, String reason) {
+        List<Position> positions = world.portfolios.get(a.agentId).positions;
+        if (positions.isEmpty() || pending(a.agentId) || (live != null && !brokerStatus().acceptingOrders())) {
+            return;
+        }
+        Position p = positions.get(0);
+        String side = p.side.equals("BUY") ? "SELL" : "BUY";
+        // a closed market or a refused close is retried once per bar, not on every cycle
+        if (live != null && (price(p.symbol, side) == null || world.orders.stream().anyMatch(o -> o.closing
+                && o.status.equals("REJECTED") && Objects.equals(o.agentId, a.agentId)
+                && Duration.between(o.updatedAt, world.simTime).compareTo(live.barLength()) < 0))) {
+            return;
+        }
+        submit(a, p.symbol, side, p.volume, reason, null, true, true);
     }
 
     // ------------------------------------------------------------------ rounds
@@ -760,13 +860,8 @@ public class Engine {
         }
         store.jdbc.update("INSERT INTO tf_round (session_id, round_index) VALUES (?, ?)", world.sessionId,
                 round.index());
-        for (Agent a : List.copyOf(world.agents)) {
-            if (!world.portfolios.get(a.agentId).positions.isEmpty()) {
-                Position open = world.portfolios.get(a.agentId).positions.get(0);
-                submit(a, open.symbol, open.side.equals("BUY") ? "SELL" : "BUY", open.volume, "Fim da rodada", null, true,
-                        true);
-            }
-        }
+        // live mode only gets here with every position already closed (see liveStep)
+        List.copyOf(world.agents).forEach(a -> forceClose(a, "Fim da rodada"));
         world.round = new Round(round.roundId(), round.index(), round.startTime(), round.endTime(), "CLOSED");
         List<Outcome> outcomes = new ArrayList<>();
         for (Agent a : world.agents) {
@@ -1086,9 +1181,393 @@ public class Engine {
         }
         change(() -> {
             world.globalPause = paused;
+            if (!paused) {
+                // a cause that persists latches the pause again on the next cycle
+                world.haltReason = null;
+                world.flatten = false;
+            }
             emit("GLOBAL_PAUSE_CHANGED", null, null, map("paused", paused, "reason",
                     reasonOr(reason, paused ? "Pausa global." : "Pausa global encerrada.")));
         });
+    }
+
+    // ------------------------------------------------------------------ market and broker views
+
+    private SymbolSpec spec(String symbol) {
+        return live == null ? symbols.get(symbol) : market.spec(symbol);
+    }
+
+    /** Zero until the broker has described the symbol (right after a live restart). */
+    private BigDecimal leverage(String symbol) {
+        SymbolSpec s = spec(symbol);
+        return s == null ? BigDecimal.ZERO : BigDecimal.valueOf(s.leverage());
+    }
+
+    private BigDecimal price(String symbol, String side) {
+        return live == null ? fixtures.price(symbol, world.simTime) : market.price(symbol, side, world.simTime);
+    }
+
+    /** Demo news are replay data and never shown as live. */
+    private List<Fixtures.News> visibleNews() {
+        return live == null ? fixtures.newsUntil(world.simTime) : List.of();
+    }
+
+    /** In live mode the last status read outside the lock, marked uncertain until reconciliation passes. */
+    private BrokerAdapter.Status brokerStatus() {
+        if (live == null) {
+            return broker.status();
+        }
+        BrokerAdapter.Status s = linkStatus;
+        if (s == null) {
+            return new BrokerAdapter.Status("EXNESS_DEMO", false, BrokerAdapter.AccountMode.UNKNOWN, false,
+                    blockReason);
+        }
+        return new BrokerAdapter.Status(s.broker(), s.connected(), s.accountMode(), s.stateCertain() && reconciled,
+                reconciled ? s.message() : blockReason);
+    }
+
+    // ------------------------------------------------------------------ live mode: two-phase send, reconcile, loop
+
+    private boolean pending(String agentId) {
+        return world.orders.stream().anyMatch(o -> o.agentId.equals(agentId) && open(o));
+    }
+
+    private static boolean open(Order o) {
+        return o.status.equals("SENT") || o.status.equals("UNKNOWN");
+    }
+
+    private Order orderById(String orderId) {
+        return world.orders.stream().filter(o -> o.orderId.equals(orderId)).findFirst().orElse(null);
+    }
+
+    private Model.Rejection liveGate(Agent a, String symbol, boolean closing) {
+        if (pending(a.agentId)) {
+            return new Model.Rejection("ORDER_PENDING", "Ordem anterior do agente sem confirmação.");
+        }
+        if (closing) {
+            return null;
+        }
+        if (world.orders.stream().anyMatch(o -> o.status.equals("UNKNOWN"))) {
+            return new Model.Rejection("ACCOUNT_STATE_UNCERTAIN", "Há ordem sem confirmação: aguardando reconciliação.");
+        }
+        if (!market.tradable(symbol, world.simTime)) {
+            return new Model.Rejection("SPREAD", "Sem cotação válida ou spread acima do configurado.");
+        }
+        // one position per symbol keeps attribution safe on netting accounts too
+        boolean busy = world.portfolios.values().stream().anyMatch(p -> p.positions.stream()
+                .anyMatch(x -> x.symbol.equals(symbol)))
+                || world.orders.stream().anyMatch(o -> open(o) && o.symbol.equals(symbol));
+        // the order being checked is already in the list, still PROPOSED
+        return busy ? new Model.Rejection("SYMBOL_BUSY", "Já existe posição ou ordem neste símbolo.") : null;
+    }
+
+    private record Send(String orderId, BrokerAdapter.Request request, SymbolSpec spec) {
+    }
+
+    private synchronized Send nextSend() {
+        while (!queue.isEmpty()) {
+            Order o = orderById(queue.poll());
+            if (o == null || !o.status.equals("SENT")) {
+                continue;
+            }
+            // the kill switch or a lost reconciliation may have arrived after the intent was recorded
+            boolean blocked = !o.closing && (world.globalPause || !brokerStatus().acceptingOrders()
+                    || world.orders.stream().anyMatch(x -> x.status.equals("UNKNOWN")));
+            if (blocked) {
+                refuse(o.orderId, "GLOBAL_PAUSE", "Pausa ou estado incerto antes do envio: ordem não enviada.");
+                continue;
+            }
+            return new Send(o.orderId, request(o), spec(o.symbol));
+        }
+        return null;
+    }
+
+    /** Phase 2 of 2: sends the committed intents outside the engine lock and the database transaction. */
+    public void dispatch() {
+        if (live == null) {
+            return;
+        }
+        for (Send send = nextSend(); send != null; send = nextSend()) {
+            try {
+                confirm(send.orderId(), broker.submit(send.request(), send.spec()));
+            } catch (BrokerAdapter.Rejected e) {
+                refuse(send.orderId(), "BROKER_REJECTED", "Recusada pela corretora: " + VaultService.clean(e.getMessage()));
+            } catch (RuntimeException e) {
+                unknown(send.orderId());
+            }
+        }
+    }
+
+    private synchronized void confirm(String orderId, BrokerAdapter.Fill fill) {
+        Order o = orderById(orderId);
+        if (o == null || !open(o)) {
+            return;
+        }
+        change(() -> {
+            Order current = orderById(orderId);
+            filled(world.agent(current.agentId), current, fill);
+        });
+    }
+
+    private synchronized void refuse(String orderId, String code, String message) {
+        Order o = orderById(orderId);
+        if (o == null || !open(o)) {
+            return;
+        }
+        change(() -> {
+            Order current = orderById(orderId);
+            current.status = "REJECTED";
+            current.rejection = new Model.Rejection(code, message);
+            current.updatedAt = world.simTime;
+            emit("ORDER_REJECTED", current.agentId, orderId, map("order", current));
+            diary(world.agent(current.agentId), message);
+        });
+    }
+
+    /** No answer: never sent again. Openings stay blocked until {@link #reconcile} settles it. */
+    private synchronized void unknown(String orderId) {
+        Order o = orderById(orderId);
+        if (o == null || !o.status.equals("SENT")) {
+            return;
+        }
+        change(() -> {
+            Order current = orderById(orderId);
+            current.status = "UNKNOWN";
+            current.updatedAt = world.simTime;
+            emit("ORDER_STATUS_CHANGED", current.agentId, orderId, map("order", current));
+            diary(world.agent(current.agentId), "Ordem sem resposta: aguardando reconciliação.");
+        });
+    }
+
+    private synchronized List<Order> unsettled() {
+        return world.orders.stream().filter(o -> open(o) && !queue.contains(o.orderId)).toList();
+    }
+
+    private synchronized List<Position> held() {
+        return world.portfolios.values().stream().flatMap(p -> p.positions.stream()).toList();
+    }
+
+    private synchronized void block(String reason) {
+        reconciled = false;
+        blockReason = reason;
+    }
+
+    /** Uncertain account: global pause that only a person lifts, and that comes back while the cause lasts. */
+    private synchronized void latch(String reason) {
+        block(reason);
+        halt(reason, false);
+    }
+
+    private synchronized void halt(String reason, boolean flatten) {
+        if (world.globalPause && world.haltReason != null && (world.flatten || !flatten)) {
+            return;
+        }
+        change(() -> {
+            boolean was = world.globalPause;
+            world.globalPause = true;
+            world.haltReason = reason;
+            world.flatten |= flatten;
+            if (!was) {
+                emit("GLOBAL_PAUSE_CHANGED", null, null, map("paused", true, "reason", reason));
+            }
+        });
+    }
+
+    /**
+     * Compares the broker with the stored state: run on start and on every cycle (so also after a reconnect). Must
+     * run on the same thread as {@link #dispatch}, so that no order is in flight.
+     */
+    public void reconcile() {
+        if (live == null) {
+            return;
+        }
+        try {
+            BrokerAdapter.Status status = broker.status();
+            synchronized (this) {
+                linkStatus = status;
+            }
+            if (status.accountMode() == BrokerAdapter.AccountMode.REAL) {
+                latch("Conta real detectada: ordens recusadas.");
+                return;
+            }
+            if (!status.acceptingOrders()) {
+                block("Corretora indisponível ou conta não confirmada como demo.");
+                return;
+            }
+            for (Order o : unsettled()) {
+                Optional<BrokerAdapter.Fill> found = broker.find(o.clientOrderId);
+                if (found.isPresent()) {
+                    confirm(o.orderId, found.get());
+                } else if (Duration.between(o.updatedAt, Instant.now(clock)).compareTo(live.unknownGrace()) >= 0) {
+                    refuse(o.orderId, "NOT_EXECUTED", "A corretora não tem registro da ordem.");
+                } else {
+                    unknown(o.orderId);
+                }
+            }
+            List<Position> mine = held();
+            Map<String, BrokerAdapter.BrokerPosition> theirs = new LinkedHashMap<>();
+            broker.positions().forEach(p -> theirs.put(p.positionId(), p));
+            List<String> problems = new ArrayList<>();
+            for (Position p : mine) {
+                BrokerAdapter.BrokerPosition b = theirs.remove(p.positionId);
+                if (b == null) {
+                    Optional<BrokerAdapter.Fill> closed = broker.closingFill(p.positionId);
+                    if (closed.isPresent()) {
+                        closedAtBroker(p.positionId, closed.get());
+                    } else {
+                        problems.add("posição " + p.symbol + " sumiu da corretora sem execução de fechamento");
+                    }
+                } else if (b.volume().compareTo(p.volume) != 0 || !b.side().equals(p.side)) {
+                    problems.add("posição " + p.symbol + " com volume ou lado diferente");
+                }
+            }
+            synchronized (this) {
+                // a position of an order still being settled is not a stranger yet
+                theirs.values().removeIf(b -> world.orders.stream()
+                        .anyMatch(o -> open(o) && o.clientOrderId.equals(b.clientOrderId())));
+            }
+            theirs.values().forEach(b -> problems.add("posição desconhecida na corretora: " + b.symbol() + " "
+                    + b.volume().toPlainString()));
+            if (!problems.isEmpty()) {
+                latch("Reconciliação falhou: " + VaultService.clean(String.join("; ", problems)) + ".");
+                return;
+            }
+            synchronized (this) {
+                // an order still UNKNOWN blocks openings in liveGate; known positions may still be closed
+                reconciled = true;
+            }
+        } catch (RuntimeException e) {
+            block("Estado da conta incerto: falha ao consultar a corretora.");
+        }
+    }
+
+    /** The broker closed it (stop loss or a person at the terminal): book it like our own close. */
+    private synchronized void closedAtBroker(String positionId, BrokerAdapter.Fill fill) {
+        Portfolio owner = world.portfolios.values().stream()
+                .filter(p -> p.positions.stream().anyMatch(x -> positionId.equals(x.positionId))).findFirst()
+                .orElse(null);
+        if (owner == null) {
+            return;
+        }
+        // our own close that was waiting for confirmation: settle that order instead of recording a second one
+        Order mine = world.orders.stream()
+                .filter(x -> open(x) && x.closing && positionId.equals(x.positionId)).findFirst().orElse(null);
+        if (mine != null) {
+            confirm(mine.orderId, fill);
+            return;
+        }
+        change(() -> {
+            Agent a = world.agent(owner.agentId);
+            Position p = world.portfolios.get(a.agentId).positions.stream()
+                    .filter(x -> positionId.equals(x.positionId)).findFirst().orElseThrow();
+            Order o = new Order();
+            o.orderId = world.nextId("ord");
+            o.clientOrderId = world.sessionId + "-" + o.orderId;
+            o.agentId = a.agentId;
+            o.symbol = p.symbol;
+            o.side = p.side.equals("BUY") ? "SELL" : "BUY";
+            o.volume = p.volume;
+            o.requestedPrice = fill.price();
+            o.reason = "Fechada na corretora (stop ou terminal)";
+            o.strategyId = a.strategyId;
+            o.broker = brokerStatus().broker();
+            o.closing = true;
+            o.positionId = positionId;
+            o.createdAt = world.simTime;
+            world.orders.add(o);
+            store.jdbc.update("INSERT INTO tf_order (client_order_id, session_id, order_id) VALUES (?, ?, ?)",
+                    o.clientOrderId, world.sessionId, o.orderId);
+            filled(a, o, fill);
+        });
+    }
+
+    /** One full live cycle. Called by a single thread; broker calls happen outside the engine lock. */
+    public void liveCycle() {
+        if (live == null) {
+            return;
+        }
+        market.refresh(broker);
+        reconcile();
+        Optional<BrokerAdapter.Account> account = Optional.empty();
+        try {
+            account = broker.account();
+        } catch (RuntimeException e) {
+            block("Estado da conta incerto: falha ao consultar a corretora.");
+        }
+        liveStep(account.orElse(null));
+        dispatch();
+    }
+
+    private synchronized void liveStep(BrokerAdapter.Account account) {
+        Instant now = Instant.now(clock);
+        if (account == null) {
+            block("Estado da conta incerto: sem saldo da corretora.");
+        } else {
+            dailyLoss(account, now);
+        }
+        change(() -> {
+            world.simTime = now;
+            List<Fixtures.Bar> closed = market.sample(now);
+            closed.forEach(bar -> emit("PRICE_BAR", null, null, bar));
+            markToMarket();
+            for (Agent a : world.agents) {
+                if (world.flatten) {
+                    forceClose(a, "Perda máxima do dia");
+                } else if ("REVIEW".equals(underlying(a))) {
+                    forceClose(a, "Agente em revisão");
+                }
+            }
+            if (!now.isBefore(world.round.endTime())) {
+                // closes first; the round is settled once nothing is open or unanswered
+                world.agents.forEach(a -> forceClose(a, "Fim da rodada"));
+                if (world.orders.stream().noneMatch(Engine::open) && held().isEmpty()) {
+                    closeRound();
+                    openRound();
+                }
+            } else if (!closed.isEmpty()) {
+                signal(closed);
+            }
+            emit("CLOCK_TICK", null, null, map("replay", world.getReplay()));
+        });
+    }
+
+    private void dailyLoss(BrokerAdapter.Account account, Instant now) {
+        String day = now.atZone(ZoneOffset.UTC).toLocalDate().toString();
+        if (!day.equals(world.day)) {
+            change(() -> {
+                world.day = day;
+                world.dayEquity = account.equity();
+            });
+        }
+        BigDecimal lost = world.dayEquity.subtract(account.equity());
+        if (lost.compareTo(live.maxDailyLoss()) >= 0) {
+            halt("Perda do dia " + lost.toPlainString() + " atingiu o máximo " + live.maxDailyLoss().toPlainString()
+                    + ".", true);
+        }
+    }
+
+    /**
+     * Deterministic live rule, the same one the backtest measures: close what was held for one bar; open the
+     * minimum volume, long, when the last close is above the close three bars earlier.
+     */
+    private void signal(List<Fixtures.Bar> closed) {
+        for (Fixtures.Bar bar : closed) {
+            for (Agent a : world.agents) {
+                if (!bar.symbol().equals(a.symbol) || a.awaitingLabSeat || pending(a.agentId)) {
+                    continue;
+                }
+                if (!world.portfolios.get(a.agentId).positions.isEmpty()) {
+                    close(a, "Fim da barra");
+                    continue;
+                }
+                List<Fixtures.Bar> bars = market.bars(a.symbol);
+                if (bars.size() >= 4 && !world.globalPause && !a.state.equals("PAUSED") && !a.state.equals("REVIEW")
+                        && market.tradable(a.symbol, world.simTime) && brokerStatus().acceptingOrders()
+                        && bar.close().compareTo(bars.get(bars.size() - 4).close()) > 0) {
+                    submit(a, a.symbol, "BUY", spec(a.symbol).volumeMin(), "Momentum de 3 barras", null, false);
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ vault helpers
@@ -1128,7 +1607,7 @@ public class Engine {
             margin = margin.add(p.marginUsed);
             for (Position position : p.positions) {
                 exposure = exposure.add(position.margin
-                        .multiply(BigDecimal.valueOf(symbols.get(position.symbol).leverage())))
+                        .multiply(leverage(position.symbol)))
                         .setScale(2, RoundingMode.HALF_UP);
             }
         }
@@ -1136,7 +1615,7 @@ public class Engine {
         BigDecimal equity = balance.add(unrealized);
         List<Allocation> allocations = world.budgets.values().stream().map(b -> new Allocation(b.agentId, b.limit,
                 b.marginUsed, world.portfolios.get(b.agentId).positions.stream()
-                        .map(x -> x.margin.multiply(BigDecimal.valueOf(symbols.get(x.symbol).leverage())))
+                        .map(x -> x.margin.multiply(leverage(x.symbol)))
                         .reduce(new BigDecimal("0.00"), BigDecimal::add))).toList();
         return map("currency", "USD", "initialBalance", INITIAL_BALANCE, "balance", balance, "equity", equity,
                 "marginUsed", margin, "freeMargin", equity.subtract(margin), "aggregateExposure", exposure,
@@ -1153,8 +1632,9 @@ public class Engine {
 
     /** Reads are serialised to JSON while holding the lock, so a response is a consistent picture. */
     public synchronized String snapshot() {
-        BrokerAdapter.Status s = broker.status();
+        BrokerAdapter.Status s = brokerStatus();
         return read(() -> store.json(map("sessionId", world.sessionId, "lastSeq", world.lastSeq,
+                "mode", mode(), "haltReason", world.haltReason,
                 "replay", world.getReplay(), "globalPause", world.globalPause, "account", account(),
                 "round", world.round, "rules", rulesView(),
                 "brokers", List.of(map("broker", s.broker(), "connected", s.connected(), "accountMode",
@@ -1162,7 +1642,7 @@ public class Engine {
                         "message", s.message())),
                 "desks", world.desks, "agents", world.agents, "portfolios", world.portfolios.values(),
                 "budgets", world.budgets.values(), "hypotheses", world.hypotheses,
-                "news", fixtures.newsUntil(world.simTime).stream().limit(50).toList(),
+                "news", visibleNews().stream().limit(50).toList(),
                 "messages", last(world.messages, 50), "calls", last(world.calls, 50))));
     }
 
@@ -1199,7 +1679,8 @@ public class Engine {
             return null;
         }
         String s = symbol == null ? a.symbol : symbol;
-        List<Fixtures.Bar> bars = s == null ? List.of() : fixtures.barsUntil(s, world.simTime);
+        List<Fixtures.Bar> bars = s == null ? List.of()
+                : live == null ? fixtures.barsUntil(s, world.simTime) : market.bars(s);
         // one entry per execution, same fillId as in ORDER_EXECUTED (phase 1: one full fill per order)
         List<Map<String, Object>> fills = world.orders.stream().filter(o -> o.agentId.equals(id)
                         && o.status.equals("FILLED") && Objects.equals(o.symbol, s))
@@ -1210,7 +1691,7 @@ public class Engine {
     }
 
     public synchronized String news(Instant before, int limit) {
-        List<Fixtures.News> all = fixtures.newsUntil(world.simTime).stream()
+        List<Fixtures.News> all = visibleNews().stream()
                 .filter(n -> before == null || n.publishedAt().isBefore(before)).toList();
         List<Fixtures.News> page = all.stream().limit(limit).toList();
         return store.json(map("items", page, "nextBefore",
