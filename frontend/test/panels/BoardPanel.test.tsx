@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BoardPanel } from "../../src/panels/BoardPanel";
 import { useOfficeStore } from "../../src/store/officeStore";
+import { api } from "../../src/api/client";
+
+vi.mock("../../src/api/client", () => ({
+  api: { note: vi.fn() },
+  ApiError: class ApiError extends Error {},
+}));
 
 describe("BoardPanel", () => {
-  it("renders a card with author, market, status, evidence count and the vault note as text", async () => {
+  it("renders a card with author, market, status and evidence count", async () => {
     useOfficeStore.setState({
       agents: { agt_crypto: { agentId: "agt_crypto", name: "Bia", personality: "", specialty: "CRYPTO", floor: "LAB", deskId: "desk_lab_1", state: "NORMAL", activity: "WORKING", sessionPnl: "0", joinedAt: "t", noteRef: "n" } },
       hypotheses: {
@@ -27,9 +34,41 @@ describe("BoardPanel", () => {
     expect(meta.textContent).toContain("crypto");
     expect(meta.textContent).toContain("validated in test");
     expect(meta.textContent).toContain("evidence: 1");
-    expect(meta.textContent).toContain("Pesquisas/hyp_1.md");
-    // noteRef is a vault-relative path, not a URL: must never be a clickable anchor (SafeLink's rule)
+    // noteRef is a vault-relative path, not a URL: never a bare anchor built from it directly
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("asks the backend for the note's obsidianUri and navigates there on 'open note in Obsidian'", async () => {
+    useOfficeStore.setState({
+      agents: {},
+      hypotheses: {
+        hyp_1: {
+          hypothesisId: "hyp_1",
+          authorAgentId: "agt_crypto",
+          market: "CRYPTO",
+          title: "Breakout continuation",
+          status: "VALIDATED",
+          evidence: [],
+          testIds: [],
+          noteRef: "Pesquisas/hyp_1.md",
+          updatedAt: "2026-01-05T13:00:00Z",
+        },
+      },
+    });
+    vi.mocked(api.note).mockResolvedValue({
+      noteRef: "Pesquisas/hyp_1.md",
+      frontmatter: {},
+      markdown: "",
+      obsidianUri: "obsidian://open?path=%2Fvault%2FPesquisas%2Fhyp_1.md",
+    });
+    const assign = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", { value: { ...originalLocation, assign }, writable: true });
+    render(<BoardPanel onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "open note in Obsidian" }));
+    expect(api.note).toHaveBeenCalledWith("Pesquisas/hyp_1.md");
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("obsidian://open?path=%2Fvault%2FPesquisas%2Fhyp_1.md"));
+    Object.defineProperty(window, "location", { value: originalLocation, writable: true });
   });
 
   it("is a labeled dialog, focused on open", async () => {

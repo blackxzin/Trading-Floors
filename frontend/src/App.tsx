@@ -8,9 +8,10 @@ import { ReplayControls } from "./panels/ReplayControls";
 import { PcPanel } from "./panels/PcPanel";
 import { TvPanel } from "./panels/TvPanel";
 import { BoardPanel } from "./panels/BoardPanel";
+import { AgentListPanel } from "./panels/AgentListPanel";
 import { useOfficeStore } from "./store/officeStore";
 
-type Panel = { kind: "pc"; agentId: string } | { kind: "tv" } | { kind: "board" } | null;
+type Panel = { kind: "pc"; agentId: string } | { kind: "tv" } | { kind: "board" } | { kind: "agents" } | null;
 
 // Wires the 3D office to GET /snapshot + the WS events (store/officeStore.ts) and renders the
 // accessible HTML panels and replay controls alongside the Canvas, so they work even while the
@@ -59,6 +60,9 @@ export default function App() {
           setFollowAgentId={setFollowAgentId}
         />
         <div className="hud-buttons">
+          <button type="button" onClick={() => setPanel({ kind: "agents" })}>
+            agents
+          </button>
           <button type="button" onClick={() => setPanel({ kind: "tv" })}>
             TV
           </button>
@@ -71,6 +75,9 @@ export default function App() {
       {panel?.kind === "pc" && <PcPanel agentId={panel.agentId} onClose={() => setPanel(null)} />}
       {panel?.kind === "tv" && <TvPanel onClose={() => setPanel(null)} />}
       {panel?.kind === "board" && <BoardPanel onClose={() => setPanel(null)} />}
+      {panel?.kind === "agents" && (
+        <AgentListPanel onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })} onClose={() => setPanel(null)} />
+      )}
     </>
   );
 }

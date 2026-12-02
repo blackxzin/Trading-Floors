@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { AgentDetail } from "../api/types";
+import type { AgentChart, AgentDetail } from "../api/types";
 import { Panel } from "./Panel";
 
 export function lastDecisionText(d: AgentDetail["lastDecision"]): string {
   return d || "none yet";
+}
+
+export function totalFees(fills: AgentChart["fills"]): number {
+  return fills.reduce((sum, f) => sum + Number(f.fee || 0), 0);
 }
 
 // Clicking an agent's monitor: asset, session P&L, state and last-decision reason at minimum
@@ -13,15 +17,26 @@ export function lastDecisionText(d: AgentDetail["lastDecision"]): string {
 // never dangerouslySetInnerHTML.
 export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => void }) {
   const [detail, setDetail] = useState<AgentDetail | null>(null);
+  const [chart, setChart] = useState<AgentChart | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setDetail(null);
+    setChart(null);
     setError(null);
     api
       .agent(agentId)
-      .then((d) => !cancelled && setDetail(d))
+      .then((d) => {
+        if (cancelled) return;
+        setDetail(d);
+        const symbol = d.agent.symbol;
+        if (!symbol) return;
+        api
+          .agentChart(agentId, symbol)
+          .then((c) => !cancelled && setChart(c))
+          .catch(() => {}); // chart/fills are a nice-to-have on top of the agent summary above
+      })
       .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : "could not load agent"));
     return () => {
       cancelled = true;
@@ -68,11 +83,34 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
             <ul>
               {detail.orders.slice(0, 10).map((o) => (
                 <li key={o.orderId}>
-                  {o.side} {o.volume} {o.symbol} — {o.status.toLowerCase()}
+                  {o.side} {o.volume} {o.symbol} — {o.status.toLowerCase()} · fees {o.fees}
                 </li>
               ))}
               {detail.orders.length === 0 && <li>none yet</li>}
             </ul>
+          </section>
+          <section>
+            <b>chart</b>
+            {!chart && detail.agent.symbol && <p>loading…</p>}
+            {chart && (
+              <>
+                <p className="panel-sparkline">
+                  {chart.bars.length === 0 ? "no bars yet" : chart.bars.slice(-20).map((b) => b.close).join(" → ")}
+                </p>
+                <b>execution cost</b>
+                <ul>
+                  {chart.fills.slice(-10).map((f) => (
+                    <li key={f.fillId}>
+                      {f.volume} @ {f.price} — fee {f.fee}
+                    </li>
+                  ))}
+                  {chart.fills.length === 0 && <li>no fills yet</li>}
+                </ul>
+                <p>
+                  <small>total fees: {totalFees(chart.fills).toFixed(2)}</small>
+                </p>
+              </>
+            )}
           </section>
         </>
       )}

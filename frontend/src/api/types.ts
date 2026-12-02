@@ -187,6 +187,29 @@ export interface Snapshot {
   messages: Message[];
 }
 
+export interface ChartBar {
+  time: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume?: string;
+}
+
+export interface ChartFill {
+  fillId: string;
+  orderId?: string;
+  price: string;
+  volume: string;
+  fee: string;
+  time: string;
+}
+
+export interface AgentChart {
+  bars: ChartBar[];
+  fills: ChartFill[];
+}
+
 export interface AgentDetail {
   agent: Agent;
   portfolio: Portfolio;

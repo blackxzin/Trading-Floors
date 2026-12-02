@@ -77,3 +77,16 @@ canvas { display: block; }
 .panel-error { color: #ff8a8a; }
 .panel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .panel section { margin-top: 10px; }
+.panel-sparkline { font-size: 11px; color: #c9c9d2; word-break: break-all; }
+.panel-link-button {
+  font: inherit;
+  font-size: 11px;
+  color: #b794ff;
+  background: none;
+  border: 1px solid #b794ff;
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+  margin-top: 4px;
+}
+.agent-list-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

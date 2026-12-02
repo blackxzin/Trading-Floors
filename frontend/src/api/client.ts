@@ -1,4 +1,4 @@
-import type { AgentDetail, Hypothesis, News, Snapshot } from "./types";
+import type { AgentChart, AgentDetail, Hypothesis, News, Snapshot } from "./types";
 import { API_BASE as BASE } from "./config";
 
 export class ApiError extends Error {
@@ -37,7 +37,7 @@ export const api = {
   snapshot: () => get<Snapshot>("/snapshot"),
   agent: (id: string) => get<AgentDetail>(`/agents/${encodeURIComponent(id)}`),
   agentChart: (id: string, symbol: string) =>
-    get<{ bars: unknown[]; fills: unknown[] }>(`/agents/${encodeURIComponent(id)}/chart?symbol=${encodeURIComponent(symbol)}`),
+    get<AgentChart>(`/agents/${encodeURIComponent(id)}/chart?symbol=${encodeURIComponent(symbol)}`),
   news: (before?: string, limit = 50) =>
     get<{ items: News[]; nextBefore?: string }>(`/news?${before ? `before=${encodeURIComponent(before)}&` : ""}limit=${limit}`),
   hypotheses: (market?: string) => get<{ items: Hypothesis[] }>(`/hypotheses${market ? `?market=${encodeURIComponent(market)}` : ""}`),
