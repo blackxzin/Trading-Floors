@@ -101,6 +101,37 @@ describe("reduceEvent", () => {
     expect(result).toBe(state);
   });
 
+  it("BUDGET_CHANGED updates the budget and records the cause (reasonCode/reason/causeEventId)", () => {
+    const state = applySnapshot(snapshot());
+    const result = reduceEvent(state, {
+      type: "BUDGET_CHANGED",
+      agentId: "agt_crypto",
+      data: {
+        budget: {
+          agentId: "agt_crypto",
+          limit: "35.00",
+          effectiveLimit: "35.00",
+          balance: "35.00",
+          maxLoss: null,
+          lossUsed: "0",
+          marginUsed: "0",
+          approvedStreak: 1,
+        },
+        previousLimit: "25.00",
+        reasonCode: "ROUND_APPROVED",
+        reason: "approved round with no rule violations",
+        causeEventId: "evt_round_1",
+      },
+    });
+    expect(result.budgets["agt_crypto"].limit).toBe("35.00");
+    expect(result.lastBudgetChange["agt_crypto"]).toEqual({
+      previousLimit: "25.00",
+      reasonCode: "ROUND_APPROVED",
+      reason: "approved round with no rule violations",
+      causeEventId: "evt_round_1",
+    });
+  });
+
   it("HYPOTHESIS_CREATED then HYPOTHESIS_UPDATED upserts the same entry, not two", () => {
     let state = applySnapshot(snapshot());
     state = reduceEvent(state, {

@@ -37,6 +37,9 @@ describe("WalletPanel", () => {
       agents: {
         agt_crypto: { agentId: "agt_crypto", name: "Bia", personality: "", specialty: "CRYPTO", floor: "LAB", deskId: "d1", state: "NORMAL", activity: "WORKING", sessionPnl: "0", joinedAt: "t", noteRef: "n" },
       },
+      lastBudgetChange: {
+        agt_crypto: { previousLimit: "25.00", reasonCode: "ROUND_APPROVED", reason: "approved round", causeEventId: "evt_1" },
+      },
     });
 
     const onOpenPc = vi.fn();
@@ -50,6 +53,7 @@ describe("WalletPanel", () => {
     expect(screen.getByText(/next cap 25\.00/)).toBeInTheDocument();
     expect(screen.getByText(/loss used 5\.00/)).toBeInTheDocument();
     expect(screen.getByText(/streak 1/)).toBeInTheDocument();
+    expect(screen.getByText(/last change: 25\.00 → 50\.00 \(round_approved: approved round\)/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "open PC" }));
     expect(onOpenPc).toHaveBeenCalledWith("agt_crypto");
@@ -70,6 +74,7 @@ describe("WalletPanel", () => {
         allocations: [],
       },
       round: null,
+      lastBudgetChange: {},
       budgets: {
         agt_gold: {
           agentId: "agt_gold",

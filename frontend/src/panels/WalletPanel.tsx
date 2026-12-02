@@ -10,6 +10,7 @@ export function WalletPanel({ onOpenPc, onClose }: { onOpenPc: (agentId: string)
   const round = useOfficeStore((s) => s.round);
   const budgets = useOfficeStore((s) => s.budgets);
   const agents = useOfficeStore((s) => s.agents);
+  const lastBudgetChange = useOfficeStore((s) => s.lastBudgetChange);
 
   const rows = Object.values(budgets)
     .map((b) => ({ budget: b, agent: agents[b.agentId] }))
@@ -56,20 +57,30 @@ export function WalletPanel({ onOpenPc, onClose }: { onOpenPc: (agentId: string)
       <section>
         <b>per-agent round budget</b>
         <ul className="panel-list">
-          {rows.map(({ budget, agent }) => (
-            <li key={budget.agentId} className="agent-list-item">
-              <span>
-                {agent!.name} · round cap {budget.limit}
-                {budget.effectiveLimit !== budget.limit && ` (effective ${budget.effectiveLimit})`} · balance{" "}
-                {budget.balance} · used margin {budget.marginUsed} · max loss {budget.maxLoss ?? "–"} · loss used{" "}
-                {budget.lossUsed} · streak {budget.approvedStreak}
-                {budget.nextLimit && ` · next cap ${budget.nextLimit}`}
-              </span>
-              <button type="button" onClick={() => onOpenPc(budget.agentId)}>
-                open PC
-              </button>
-            </li>
-          ))}
+          {rows.map(({ budget, agent }) => {
+            const cause = lastBudgetChange[budget.agentId];
+            return (
+              <li key={budget.agentId} className="agent-list-item">
+                <span>
+                  {agent!.name} · round cap {budget.limit}
+                  {budget.effectiveLimit !== budget.limit && ` (effective ${budget.effectiveLimit})`} · balance{" "}
+                  {budget.balance} · used margin {budget.marginUsed} · max loss {budget.maxLoss ?? "–"} · loss used{" "}
+                  {budget.lossUsed} · streak {budget.approvedStreak}
+                  {budget.nextLimit && ` · next cap ${budget.nextLimit}`}
+                  {cause && (
+                    <small className="panel-sparkline">
+                      {" "}
+                      · last change: {cause.previousLimit} → {budget.limit} ({cause.reasonCode.toLowerCase()}
+                      {cause.reason ? `: ${cause.reason}` : ""})
+                    </small>
+                  )}
+                </span>
+                <button type="button" onClick={() => onOpenPc(budget.agentId)}>
+                  open PC
+                </button>
+              </li>
+            );
+          })}
           {rows.length === 0 && <li>no budgets yet</li>}
         </ul>
       </section>

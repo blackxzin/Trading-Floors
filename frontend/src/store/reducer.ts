@@ -9,12 +9,20 @@ import type {
   Message,
   News,
   Portfolio,
+  ReasonCode,
   Replay,
   Round,
   Rules,
   Snapshot,
   WsEnvelope,
 } from "../api/types";
+
+export interface BudgetChangeCause {
+  previousLimit: string;
+  reasonCode: ReasonCode;
+  reason: string;
+  causeEventId?: string;
+}
 
 export interface OfficeData {
   sessionId: string | null;
@@ -28,6 +36,9 @@ export interface OfficeData {
   desks: Desk[];
   agents: Record<string, Agent>;
   budgets: Record<string, Budget>;
+  // Phase 2 (front2): WalletPanel needs "why did this limit change" without an extra per-agent
+  // fetch — BUDGET_CHANGED already carries it on the wire, just not kept before this.
+  lastBudgetChange: Record<string, BudgetChangeCause>;
   hypotheses: Record<string, Hypothesis>;
   news: News[];
   messages: Message[];
@@ -49,6 +60,7 @@ export function emptyOfficeData(): OfficeData {
     desks: [],
     agents: {},
     budgets: {},
+    lastBudgetChange: {},
     hypotheses: {},
     news: [],
     messages: [],
@@ -69,6 +81,7 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     desks: snap.desks,
     agents: byId(snap.agents, (a) => a.agentId),
     budgets: byId(snap.budgets, (b) => b.agentId),
+    lastBudgetChange: {},
     hypotheses: byId(snap.hypotheses, (h) => h.hypothesisId),
     news: snap.news.slice(0, MAX_FEED),
     messages: snap.messages.slice(0, MAX_FEED),
@@ -120,7 +133,17 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
     case "BUDGET_CHANGED": {
       if (!data.budget) return state;
       const b = data.budget as Budget;
-      return { ...state, budgets: { ...state.budgets, [b.agentId]: b } };
+      const cause: BudgetChangeCause = {
+        previousLimit: data.previousLimit as string,
+        reasonCode: data.reasonCode as ReasonCode,
+        reason: data.reason as string,
+        causeEventId: data.causeEventId as string | undefined,
+      };
+      return {
+        ...state,
+        budgets: { ...state.budgets, [b.agentId]: b },
+        lastBudgetChange: { ...state.lastBudgetChange, [b.agentId]: cause },
+      };
     }
     case "AGENT_STATE_CHANGED":
       return patchAgent(state, evt.agentId, { state: data.to as Agent["state"] });
