@@ -69,6 +69,7 @@ public class Engine {
 
     public Engine(Store store, Fixtures fixtures, VaultService vault, BrokerAdapter broker, Clock clock,
             Model.Rules rules) {
+        rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
         this.rules = rules;
         this.store = store;
         this.fixtures = fixtures;
@@ -77,6 +78,9 @@ public class Engine {
         this.clock = clock;
         this.symbols = fixtures.symbols();
         world = store.latest().orElse(null);
+        if (world != null && world.round != null) {
+            world.rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
+        }
         // a session stored by an older version has no round: start a new one
         if (world == null || world.round == null) {
             restart();
@@ -306,7 +310,6 @@ public class Engine {
     private void message(Agent from, String to, String text, List<Ref> refs) {
         Message m = new Message(world.nextId("msg"), from.agentId, to, text, refs, world.simTime);
         world.messages.add(m);
-        world.records.get(from.agentId).roundActivity = true;
         emit("MESSAGE_POSTED", from.agentId, m.messageId(), map("message", m));
         diary(from, "Conversa: " + text);
     }
@@ -404,7 +407,6 @@ public class Engine {
         h.noteRef = "Pesquisas/" + world.sessionId + "/" + h.hypothesisId + ".md";
         h.updatedAt = world.simTime;
         world.hypotheses.add(h);
-        world.records.get(a.agentId).roundActivity = true;
         world.hypothesisKeys.put(x.key(), h.hypothesisId);
         writeHypothesisNote(h, x.idea(), x.why(), "Aguardando teste.");
         vault.append("Mercados/" + MARKET_FOLDER.get(a.specialty) + "/" + world.sessionId + ".md",
@@ -440,7 +442,6 @@ public class Engine {
         t.startedAt = world.simTime;
         t.noteRef = "Resultados/" + world.sessionId + "/" + t.testId + ".md";
         world.tests.add(t);
-        world.records.get(a.agentId).roundActivity = true;
         h.status = "TESTING";
         h.testIds.add(t.testId);
         h.updatedAt = world.simTime;
@@ -463,6 +464,7 @@ public class Engine {
         t.evaluation = Backtest.momentum(bars.subList(bars.size() / 2, bars.size()), spec);
         t.passed = t.evaluation.trades() > 0 && t.evaluation.netPnl().signum() > 0;
         t.finishedAt = world.simTime;
+        world.records.get(a.agentId).roundActivity = true;
         h.status = t.passed ? "VALIDATED" : "DISCARDED";
         h.updatedAt = world.simTime;
         String result = (t.passed ? "Validada no teste" : "Descartada") + ". Desenvolvimento: P&L "
@@ -520,6 +522,12 @@ public class Engine {
 
     private Order submit(Agent a, String symbol, String side, BigDecimal volume, String reason, String hypothesisId,
             boolean closing) {
+        return submit(a, symbol, side, volume, reason, hypothesisId, closing, false);
+    }
+
+    /** {@code forced}: a reduce-only close by the backend, allowed under pauses but never with an uncertain broker. */
+    private Order submit(Agent a, String symbol, String side, BigDecimal volume, String reason, String hypothesisId,
+            boolean closing, boolean forced) {
         BigDecimal price = fixtures.price(symbol, world.simTime);
         Order o = new Order();
         o.orderId = world.nextId("ord");
@@ -541,9 +549,8 @@ public class Engine {
         emit("ORDER_PROPOSED", a.agentId, o.orderId, map("order", o));
 
         AgentRecord record = world.records.get(a.agentId);
-        record.roundActivity = true;
-        Model.Rejection rejection = Risk.check(world, a, symbols.get(symbol), volume, price, closing,
-                broker.status());
+        Model.Rejection rejection = forced ? Risk.checkForcedClose(price, broker.status())
+                : Risk.check(world, a, symbols.get(symbol), volume, price, closing, broker.status());
         if (rejection != null) {
             o.status = "REJECTED";
             o.rejection = rejection;
@@ -663,13 +670,40 @@ public class Engine {
         AgentRecord r = world.records.get(a.agentId);
         BigDecimal net = a.sessionPnl;
         r.closedTrades++;
+        r.roundActivity = true;
         r.peakPnl = r.peakPnl.max(net);
         r.maxDrawdown = r.maxDrawdown.max(r.peakPnl.subtract(net));
     }
 
+    /** True the first time this effect key is seen; the key is stored in the same transaction as the effect. */
+    private boolean once(String... parts) {
+        String key = world.sessionId + "|" + String.join("|", parts);
+        Integer seen = store.jdbc.queryForObject("SELECT COUNT(*) FROM tf_effect WHERE effect_key = ?", Integer.class,
+                key);
+        if (seen != null && seen > 0) {
+            return false;
+        }
+        store.jdbc.update("INSERT INTO tf_effect (effect_key) VALUES (?)", key);
+        return true;
+    }
+
+    /** PAUSED &gt; REVIEW &gt; CAUTIOUS &gt; NORMAL &gt; CONFIDENT. */
+    private String underlying(Agent a) {
+        return a.state.equals("PAUSED") ? world.records.get(a.agentId).pausedState : a.state;
+    }
+
+    /** A rule transition. It never lifts a manual pause: while paused it only changes the state underneath. */
+    private void rule(Agent a, String to, String code, String reason, String causeEventId) {
+        if (a.state.equals("PAUSED")) {
+            world.records.get(a.agentId).pausedState = to;
+        } else {
+            state(a, to, code, reason, causeEventId);
+        }
+    }
+
     private void state(Agent a, String to, String code, String reason, String causeEventId) {
         String from = a.state;
-        if (from.equals(to)) {
+        if (from.equals(to) || (causeEventId != null && !once("state", a.agentId, causeEventId, to))) {
             return;
         }
         a.state = to;
@@ -684,14 +718,14 @@ public class Engine {
     private void review(Agent a, String code, String reason, String causeEventId) {
         AgentRecord r = world.records.get(a.agentId);
         r.reviewSinceRound = world.round.index();
-        if (a.state.equals("REVIEW") || a.state.equals("PAUSED")) {
+        if ("REVIEW".equals(underlying(a))) {
             return;
         }
         r.reviewId = world.nextId("rev");
         String note = "Revisoes/" + world.sessionId + "/" + r.reviewId + ".md";
         Map<String, Object> front = frontmatter(r.reviewId, "revisao", a.agentId, a.specialty, "backend");
         vault.write(note, front, "# Revisão " + r.reviewId + "\n\n" + VaultService.clean(reason) + "\n");
-        state(a, "REVIEW", code, reason, causeEventId);
+        rule(a, "REVIEW", code, reason, causeEventId);
         emit("REVIEW_STARTED", a.agentId, r.reviewId, map("reviewId", r.reviewId, "reason", reason, "noteRef", note));
     }
 
@@ -716,7 +750,9 @@ public class Engine {
                 round.index());
         for (Agent a : List.copyOf(world.agents)) {
             if (!world.portfolios.get(a.agentId).positions.isEmpty()) {
-                close(a, "Fim da rodada");
+                Position open = world.portfolios.get(a.agentId).positions.get(0);
+                submit(a, open.symbol, open.side.equals("BUY") ? "SELL" : "BUY", open.volume, "Fim da rodada", null, true,
+                        true);
             }
         }
         world.round = new Round(round.roundId(), round.index(), round.startTime(), round.endTime(), "CLOSED");
@@ -766,31 +802,29 @@ public class Engine {
         if (o.nextLimit().compareTo(b.limit) != 0) {
             b.nextLimit = o.nextLimit();
         }
-        // state rules; a manual pause is never changed by a rule
-        if (a.state.equals("PAUSED")) {
-            return;
-        }
-        if (a.state.equals("REVIEW")) {
+        // state rules: only escalate, except the listed recoveries; a manual pause is never lifted
+        String current = underlying(a);
+        if (current.equals("REVIEW")) {
             if (r.reviewSinceRound < world.round.index() && r.roundViolations == 0 && !a.awaitingLabSeat) {
-                state(a, "CAUTIOUS", "REVIEW_DONE", "Revisão concluída sem nova violação.", finished);
+                rule(a, "CAUTIOUS", "REVIEW_DONE", "Revisão concluída sem nova violação.", finished);
                 String note = "Revisoes/" + world.sessionId + "/" + r.reviewId + ".md";
                 emit("REVIEW_FINISHED", a.agentId, r.reviewId, map("reviewId", r.reviewId, "reason",
                         "Rodada em revisão sem violação.", "outcome", "CAUTIOUS", "noteRef", note));
             }
         } else if (o.failedLoss()) {
-            state(a, "CAUTIOUS", "ROUND_LOSS", "Rodada com perda de " + o.netPnl().negate() + ".", finished);
-        } else if (o.approved() && a.state.equals("CAUTIOUS")) {
-            state(a, "NORMAL", "ROUND_APPROVED", "Rodada aprovada.", finished);
-        } else if (o.approved() && a.state.equals("NORMAL") && b.approvedStreak >= world.rules.confidentStreak
+            rule(a, "CAUTIOUS", "ROUND_LOSS", "Rodada com perda de " + o.netPnl().negate() + ".", finished);
+        } else if (o.approved() && current.equals("CAUTIOUS")) {
+            rule(a, "NORMAL", "ROUND_APPROVED", "Rodada aprovada.", finished);
+        } else if (o.approved() && current.equals("NORMAL") && b.approvedStreak >= world.rules.confidentStreak
                 && o.netPnl().signum() > 0) {
-            state(a, "CONFIDENT", "STREAK", b.approvedStreak + " rodadas aprovadas seguidas.", finished);
+            rule(a, "CONFIDENT", "STREAK", b.approvedStreak + " rodadas aprovadas seguidas.", finished);
         }
     }
 
     private void changeLimit(Agent a, BigDecimal limit, String code, String reason, String causeEventId) {
         Budget b = world.budgets.get(a.agentId);
         BigDecimal previous = b.limit;
-        if (previous.compareTo(limit) == 0) {
+        if (previous.compareTo(limit) == 0 || !once("budget", a.agentId, b.roundId, code)) {
             return;
         }
         setLimit(b, limit);
@@ -842,7 +876,7 @@ public class Engine {
         }
         Desk seat = world.desks.stream().filter(d -> d.floor.equals("LAB")
                 && world.agents.stream().noneMatch(o -> o.deskId.equals(d.deskId))).findFirst().orElse(null);
-        if (seat == null && a.awaitingLabSeat) {
+        if ((seat == null && a.awaitingLabSeat) || !once("demotion", a.agentId, a.floor, world.round.roundId())) {
             return;
         }
         String demotionId = world.nextId("dem");
@@ -911,7 +945,8 @@ public class Engine {
         boolean[] done = {false};
         change(() -> {
             Agent a = world.agent(agentId);
-            if (a != null && a.floor.equals("LAB") && criteria(a).stream().allMatch(Criterion::met)) {
+            if (a != null && a.floor.equals("LAB") && !a.state.equals("REVIEW") && !a.state.equals("PAUSED")
+                    && criteria(a).stream().allMatch(Criterion::met)) {
                 done[0] = applyPromotion(a, evaluationId);
             }
         });
@@ -965,7 +1000,10 @@ public class Engine {
             return false;
         }
         if (!a.state.equals("PAUSED")) {
-            change(() -> state(a(agentId), "PAUSED", "MANUAL_PAUSE", reasonOr(reason, "Pausa manual."), null));
+            change(() -> {
+                world.records.get(agentId).pausedState = a(agentId).state;
+                state(a(agentId), "PAUSED", "MANUAL_PAUSE", reasonOr(reason, "Pausa manual."), null);
+            });
         }
         return true;
     }
@@ -977,9 +1015,8 @@ public class Engine {
             return false;
         }
         if (a.state.equals("PAUSED")) {
-            List<Map<String, Object>> history = world.records.get(agentId).stateHistory;
-            String previous = history.isEmpty() ? "NORMAL" : String.valueOf(history.get(history.size() - 1).get("from"));
-            change(() -> state(a(agentId), previous, "MANUAL_RESUME", reasonOr(reason, "Retomada manual."), null));
+            change(() -> state(a(agentId), world.records.get(agentId).pausedState, "MANUAL_RESUME",
+                    reasonOr(reason, "Retomada manual."), null));
         }
         return true;
     }

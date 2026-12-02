@@ -8,12 +8,14 @@ import io.github.blackxzin.tradingfloors.broker.BrokerAdapter;
 import io.github.blackxzin.tradingfloors.broker.SimulatorBroker;
 import io.github.blackxzin.tradingfloors.engine.Engine;
 import io.github.blackxzin.tradingfloors.engine.Fixtures;
+import io.github.blackxzin.tradingfloors.engine.Model;
 import io.github.blackxzin.tradingfloors.engine.Store;
 import io.github.blackxzin.tradingfloors.engine.VaultService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -55,9 +57,17 @@ public class App {
         return new SimulatorBroker(spread, slippage, fee);
     }
 
+    /** Limits and thresholds from {@code trading.rules.*}; there is no HTTP route that changes them. */
     @Bean
-    Engine engine(Store store, ObjectMapper mapper, BrokerAdapter broker, Clock clock,
+    @ConfigurationProperties("trading.rules")
+    Model.Rules rules() {
+        return new Model.Rules();
+    }
+
+    @Bean
+    Engine engine(Model.Rules rules, Store store, ObjectMapper mapper, BrokerAdapter broker, Clock clock,
             @Value("${trading.fixtures-dir}") String fixtures, @Value("${trading.vault-dir}") String vault) {
-        return new Engine(store, Fixtures.load(Path.of(fixtures), mapper), new VaultService(Path.of(vault)), broker, clock);
+        return new Engine(store, Fixtures.load(Path.of(fixtures), mapper), new VaultService(Path.of(vault)), broker, clock,
+                rules);
     }
 }

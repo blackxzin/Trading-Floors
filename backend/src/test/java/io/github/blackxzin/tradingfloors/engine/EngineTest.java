@@ -493,6 +493,91 @@ class EngineTest {
     }
 
     @Test
+    void rulesNeverLiftAManualPauseAndResumeRestoresTheStateUnderneath() {
+        Engine e = engine();
+        e.pauseAgent("agt_gold", null);
+        e.step(30);
+        assertEquals("PAUSED", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        e.resumeAgent("agt_gold", null);
+        String state = json(e.agentDetail("agt_gold")).at("/agent/state").asText();
+        assertEquals("NORMAL", state, "paused before the losing trade opened, so no loss to react to");
+
+        e.restart();
+        e.step(23);
+        assertEquals("REVIEW", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        e.pauseAgent("agt_gold", null);
+        e.step(1);
+        assertEquals("PAUSED", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        e.resumeAgent("agt_gold", null);
+        assertEquals("REVIEW", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+    }
+
+    @Test
+    void roundEndClosesPositionsEvenUnderGlobalPause() {
+        Engine e = engine();
+        e.step(10);
+        e.pauseAgent("agt_gold", null);
+        e.globalPause(true, null);
+        e.step(14);
+        assertEquals(0, json(e.agentDetail("agt_gold")).at("/portfolio/positions").size());
+        assertEquals(0, json(e.agentDetail("agt_crypto")).at("/portfolio/positions").size());
+    }
+
+    @Test
+    void chatAloneNeverApprovesARound() {
+        Engine e = engine();
+        e.step(24);
+        assertTrue(events(e, "MESSAGE_POSTED").stream().anyMatch(x -> x.get("agentId").asText().equals("agt_index")
+                || x.at("/data/message/toAgentId").asText().equals("agt_index")) || !events(e, "CALL_STARTED").isEmpty(),
+                "there was talk in the round");
+        assertEquals("50.00", budget(e, "agt_index").get("limit").asText());
+        assertEquals(0, budget(e, "agt_index").get("approvedStreak").asInt());
+        JsonNode results = events(e, "ROUND_FINISHED").get(0).at("/data/results");
+        for (JsonNode r : results) {
+            if (r.get("agentId").asText().equals("agt_index")) {
+                assertFalse(r.get("approved").asBoolean(), "no closed trade and no test");
+            }
+        }
+    }
+
+    @Test
+    void unsafeRulesAreRefusedAtStartUp() {
+        Model.Rules rules = new Model.Rules();
+        rules.cautiousFactor = new BigDecimal("2");
+        assertThrows(IllegalStateException.class, () -> rules.validate(new BigDecimal("1800"), 16));
+        Model.Rules unordered = new Model.Rules();
+        unordered.ladder = List.of(new BigDecimal("50"), new BigDecimal("25"));
+        assertThrows(IllegalStateException.class, () -> unordered.validate(new BigDecimal("1800"), 16));
+        new Model.Rules().validate(new BigDecimal("1800"), 16);
+    }
+
+    @Test
+    void aLosingRoundWhilePausedStillMakesTheAgentCautiousOnResume() {
+        Model.Rules rules = new Model.Rules();
+        rules.maxLossPct = new BigDecimal("0.90"); // the loss counts as a bad round without reaching the maximum
+        Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(), rules);
+        e.step(12);
+        e.pauseAgent("agt_gold", null);
+        e.step(12);
+        assertEquals("PAUSED", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+        e.resumeAgent("agt_gold", null);
+        assertEquals("CAUTIOUS", json(e.agentDetail("agt_gold")).at("/agent/state").asText());
+    }
+
+    @Test
+    void internalPromoteRefusesPausedAgentsEvenWithCriteriaMet() {
+        Engine e = engine();
+        e.step(71);
+        e.pauseAgent("agt_crypto", null);
+        e.step(1);
+        assertTrue(events(e, "AGENT_PROMOTED").isEmpty());
+        assertFalse(e.promote("agt_crypto", "manual-evaluation"));
+        e.resumeAgent("agt_crypto", null);
+        assertTrue(e.promote("agt_crypto", "manual-evaluation"));
+    }
+
+    @Test
     void limitsAndPausesRejectOrders() {
         Engine e = engine();
         e.step(26);

@@ -26,6 +26,17 @@ public final class Risk {
         return new Model.Rejection(code, message);
     }
 
+    /** Reduce-only close decided by the backend: only an uncertain or real account or a missing quote stops it. */
+    static Model.Rejection checkForcedClose(BigDecimal price, BrokerAdapter.Status broker) {
+        if (broker.accountMode() == BrokerAdapter.AccountMode.REAL) {
+            return no("REAL_ACCOUNT", "Conta real detectada: ordens recusadas.");
+        }
+        if (!broker.acceptingOrders() || price == null || price.signum() <= 0) {
+            return no("ACCOUNT_STATE_UNCERTAIN", "Estado da conta incerto: ordens suspensas.");
+        }
+        return null;
+    }
+
     /** @return {@code null} when the order may be sent */
     public static Model.Rejection check(Model.World world, Model.Agent agent, SymbolSpec spec, BigDecimal volume,
             BigDecimal price, boolean closing, BrokerAdapter.Status broker) {

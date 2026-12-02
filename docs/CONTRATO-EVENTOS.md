@@ -174,8 +174,10 @@ depois, com Cyber e Deve beck end2.
   Reinício ou evento repetido não duplica personagem.
 - Eventos são gravados no PostgreSQL na mesma transação da mudança de estado e publicados depois do commit.
 - Fill: único por `(broker, fillId)`.
+- v1.2, por sessão: fechamento de rodada `(roundId)`; mudança de teto `(agentId, roundId, reasonCode)`; mudança de
+  estado por regra `(agentId, causeEventId, to)`; avaliação de promoção e rebaixamento `(agentId, floor, roundId)`.
 
-## 8. Fase 2 — carteiras, rodadas, estados e promoção (v1.2, **aprovado** pelo Deve Front end; implementado)
+## 8. Fase 2 — carteiras, rodadas, estados e promoção (v1.2, aprovado pelo Deve Front end; ajustes do Cyber aplicados; implementado)
 
 Só acrescenta campos e eventos. Valores abaixo são o padrão, configuráveis no backend (`Model.Rules`, gravadas com a
 sessão). Demo: 96 passos = 4 rodadas de 24; o novo teto vale quando a rodada seguinte abre; promoção no passo 72.
@@ -187,12 +189,19 @@ O replay é dividido em rodadas. `Round {roundId, index, startTime, endTime, sta
 | `ROUND_STARTED` | `{round}` |
 | `ROUND_FINISHED` | `{round, results: [{agentId, startBalance, endBalance, netPnl, fees, violations, approved, previousLimit, nextLimit}]}` |
 
-Rodada **aprovada**: houve ao menos uma operação ou análise registrada, nenhuma violação e perda menor que a máxima.
-Posições abertas são encerradas no fim da rodada.
+Rodada **aprovada**: o agente teve na rodada uma operação encerrada ou um teste executado pelo backend (conversa ou
+texto de LLM não contam), nenhuma violação e perda abaixo de 20% do limite.
+Posições abertas são encerradas no fim da rodada. Esse fechamento forçado só reduz posição e vale mesmo em
+`PAUSED`, `REVIEW`, `MAX_LOSS` ou pausa global; com conta real ou estado incerto nada é enviado.
+
+**Violação**: `VOLUME_MIN`, `VOLUME_STEP`, ou `AGENT_LIMIT` por margem acima do teto. `GLOBAL_*`, `MARGIN`, pausas e
+"já há posição aberta" não são violação. O critério `RULES` conta todas as violações da sessão.
 
 ### Orçamento (por agente, dentro da conta demo única de US$ 1.800)
 `Budget {agentId, roundId, limit, effectiveLimit, balance, nextLimit?, maxLoss, lossUsed, marginUsed, approvedStreak}`
 - `balance` começa a rodada igual a `limit`; `effectiveLimit` = `limit` (metade se `CAUTIOUS`, 0 se `REVIEW`/`PAUSED`).
+- `balance` = `limit` + P&L realizado + não realizado − taxas da rodada; `lossUsed` = máx(0, `limit` − `balance`),
+  reavaliado a cada passo.
 - `maxLoss` = 30% do `limit`. Atingida: novas ordens recusadas com `MAX_LOSS`.
 - Escada de teto `[25, 35, 50]`. Demo: limite 50, termina com 35 → próximo teto **25**; cada sequência de
   rodadas aprovadas sobe um degrau (25 → 35 → 50).
@@ -202,10 +211,13 @@ Posições abertas são encerradas no fim da rodada.
 - Novo código de rejeição: `MAX_LOSS`.
 
 ### Estados (regra em `reasonCode`, histórico em `stateHistory`)
+Precedência: `PAUSED` > `REVIEW` > `CAUTIOUS` > `NORMAL` > `CONFIDENT`. Regras só endurecem, exceto as recuperações
+da tabela. Nenhuma regra tira uma pausa manual: em `PAUSED` ela muda o estado "por baixo", que `resume` restaura.
+Aguardando mesa (`awaitingLabSeat`) permanece em `REVIEW`.
 `AGENT_STATE_CHANGED {from, to, reasonCode, reason, causeEventId}`
 | De → para | `reasonCode` | Quando |
 |---|---|---|
-| qualquer → `CAUTIOUS` | `ROUND_LOSS` | rodada terminou com perda ≥ 20% do limite |
+| `NORMAL`/`CONFIDENT` → `CAUTIOUS` | `ROUND_LOSS` | rodada terminou com perda ≥ 20% do limite |
 | qualquer → `REVIEW` | `MAX_LOSS`, `RULE_VIOLATION` | perda máxima atingida, ou ordem acima do teto/volume proibido |
 | `REVIEW` → `CAUTIOUS` | `REVIEW_DONE` | 1 rodada em revisão sem violação |
 | `CAUTIOUS` → `NORMAL` | `ROUND_APPROVED` | 1 rodada aprovada |

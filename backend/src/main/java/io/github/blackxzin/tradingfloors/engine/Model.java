@@ -30,6 +30,123 @@ public final class Model {
         public int consistency = 2;
         public int confidentStreak = 3;
         public int demotionFailedRounds = 2;
+
+        public BigDecimal getInitialLimit() {
+            return initialLimit;
+        }
+
+        public void setInitialLimit(BigDecimal initialLimit) {
+            this.initialLimit = initialLimit;
+        }
+
+        public BigDecimal getGlobalLimit() {
+            return globalLimit;
+        }
+
+        public void setGlobalLimit(BigDecimal globalLimit) {
+            this.globalLimit = globalLimit;
+        }
+
+        public List<BigDecimal> getLadder() {
+            return ladder;
+        }
+
+        public void setLadder(List<BigDecimal> ladder) {
+            this.ladder = ladder;
+        }
+
+        public BigDecimal getMaxLossPct() {
+            return maxLossPct;
+        }
+
+        public void setMaxLossPct(BigDecimal maxLossPct) {
+            this.maxLossPct = maxLossPct;
+        }
+
+        public BigDecimal getLossPct() {
+            return lossPct;
+        }
+
+        public void setLossPct(BigDecimal lossPct) {
+            this.lossPct = lossPct;
+        }
+
+        public BigDecimal getCautiousFactor() {
+            return cautiousFactor;
+        }
+
+        public void setCautiousFactor(BigDecimal cautiousFactor) {
+            this.cautiousFactor = cautiousFactor;
+        }
+
+        public int getRoundSteps() {
+            return roundSteps;
+        }
+
+        public void setRoundSteps(int roundSteps) {
+            this.roundSteps = roundSteps;
+        }
+
+        public int getMinTrades() {
+            return minTrades;
+        }
+
+        public void setMinTrades(int minTrades) {
+            this.minTrades = minTrades;
+        }
+
+        public BigDecimal getMaxDrawdown() {
+            return maxDrawdown;
+        }
+
+        public void setMaxDrawdown(BigDecimal maxDrawdown) {
+            this.maxDrawdown = maxDrawdown;
+        }
+
+        public int getConsistency() {
+            return consistency;
+        }
+
+        public void setConsistency(int consistency) {
+            this.consistency = consistency;
+        }
+
+        public int getConfidentStreak() {
+            return confidentStreak;
+        }
+
+        public void setConfidentStreak(int confidentStreak) {
+            this.confidentStreak = confidentStreak;
+        }
+
+        public int getDemotionFailedRounds() {
+            return demotionFailedRounds;
+        }
+
+        public void setDemotionFailedRounds(int demotionFailedRounds) {
+            this.demotionFailedRounds = demotionFailedRounds;
+        }
+
+        /** Fails at start-up on settings that would weaken the limits. */
+        void validate(BigDecimal account, int seats) {
+            boolean ok = initialLimit.signum() > 0 && globalLimit.signum() > 0 && globalLimit.compareTo(account) <= 0
+                    && roundSteps > 0 && !ladder.isEmpty() && ladder.get(0).signum() > 0 && fraction(maxLossPct)
+                    && fraction(lossPct) && fraction(cautiousFactor);
+            for (int i = 1; ok && i < ladder.size(); i++) {
+                ok = ladder.get(i).compareTo(ladder.get(i - 1)) > 0;
+            }
+            if (ok) {
+                BigDecimal top = initialLimit.max(ladder.get(ladder.size() - 1));
+                ok = top.multiply(BigDecimal.valueOf(seats)).compareTo(account) <= 0;
+            }
+            if (!ok) {
+                throw new IllegalStateException("Invalid trading rules");
+            }
+        }
+
+        private static boolean fraction(BigDecimal v) {
+            return v.signum() > 0 && v.compareTo(BigDecimal.ONE) <= 0;
+        }
     }
 
     public record Round(String roundId, int index, Instant startTime, Instant endTime, String status) {
@@ -116,6 +233,8 @@ public final class Model {
         public int failedStreak;
         public int reviewSinceRound;
         public String reviewId;
+        /** State underneath a manual pause; rules update it and resume restores it. */
+        public String pausedState;
         public String lastDecision;
         public List<Map<String, Object>> stateHistory = new ArrayList<>();
         public List<Map<String, Object>> budgetHistory = new ArrayList<>();

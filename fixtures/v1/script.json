@@ -250,11 +250,23 @@
    "key": "h_btc"
   },
   {
+   "step": 33,
+   "type": "test",
+   "agentId": "agt_gold",
+   "key": "h_xau"
+  },
+  {
    "step": 34,
    "type": "message",
    "agentId": "agt_gold",
    "text": "Em revisão: reli a operação do ouro. Entrei sem hipótese validada.",
    "refs": []
+  },
+  {
+   "step": 35,
+   "type": "testEnd",
+   "agentId": "agt_gold",
+   "key": "h_xau"
   },
   {
    "step": 36,
@@ -278,11 +290,23 @@
    "key": "h_btc"
   },
   {
+   "step": 57,
+   "type": "test",
+   "agentId": "agt_gold",
+   "key": "h_xau"
+  },
+  {
    "step": 58,
    "type": "message",
    "agentId": "agt_gold",
    "text": "Com teto menor, vou testar antes de voltar a operar.",
    "refs": []
+  },
+  {
+   "step": 59,
+   "type": "testEnd",
+   "agentId": "agt_gold",
+   "key": "h_xau"
   },
   {
    "step": 60,
