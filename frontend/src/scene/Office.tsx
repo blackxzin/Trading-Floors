@@ -11,6 +11,7 @@ import { Rooftop } from "./Rooftop";
 import { ElevatorShaft } from "./ElevatorShaft";
 import { Dashboard } from "./Dashboard";
 import { FloorRail } from "./FloorRail";
+import { CallOverlay } from "./CallOverlay";
 
 // Visual-only ground floor below the trading floors (no agents/desks): Boss's art direction adds
 // a lobby/reception below floor 0 while the agent-occupied floors (layout.ts's FLOOR_ORDER) stay
@@ -34,6 +35,7 @@ export function Office({
 }) {
   const desks = useOfficeStore((s) => s.desks);
   const agents = useOfficeStore((s) => s.agents);
+  const calls = useOfficeStore((s) => s.calls);
 
   const desksByFloor = useMemo(() => groupDesksByFloor(desks), [desks]);
   const agentList = useMemo(() => Object.values(agents), [agents]);
@@ -66,6 +68,12 @@ export function Office({
             onOpenPc={onOpenPc}
             onOpenTv={onOpenTv}
             onOpenBoard={onOpenBoard}
+            onOpenCall={(agentId) => {
+              const active = Object.values(calls).find(
+                (call) => call.endedAt == null && (call.fromAgentId === agentId || call.toAgentIds.includes(agentId)),
+              );
+              onOpenCall?.(active?.callId);
+            }}
           />
           <Dashboard y={i * FLOOR_HEIGHT} agents={agentsByFloor[floor.id] || []} />
         </group>
@@ -74,6 +82,7 @@ export function Office({
       {agentList.map((agent) => (
         <AgentAvatar key={agent.agentId} agent={agent} desksByFloor={desksByFloor} onClick={onOpenPc} />
       ))}
+      <CallOverlay agents={agentList} desksByFloor={desksByFloor} />
     </group>
   );
 }

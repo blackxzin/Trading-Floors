@@ -3,6 +3,7 @@ import { Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Agent, Desk, Floor as FloorId } from "../api/types";
+import { useOfficeStore } from "../store/officeStore";
 import { agentTargetPosition, ELEVATOR_LOCAL, floorY } from "./layout";
 
 const STATE_STYLE: Record<Agent["state"], { color: string; mark: string }> = {
@@ -35,7 +36,7 @@ function isRookie(agent: Agent): boolean {
   return agent.agentId.toLowerCase().includes("rookie") || agent.personality.toLowerCase().includes("novato");
 }
 
-function LowPolyAgent({ agent, rookie }: { agent: Agent; rookie: boolean }) {
+function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean; onCall: boolean }) {
   const leftArm = useRef<THREE.Group>(null);
   const rightArm = useRef<THREE.Group>(null);
   const leftLeg = useRef<THREE.Group>(null);
@@ -67,8 +68,16 @@ function LowPolyAgent({ agent, rookie }: { agent: Agent; rookie: boolean }) {
       leftArm.current.rotation.z = paused ? -0.5 : cautious ? -0.18 : 0;
     }
     if (rightArm.current) {
-      rightArm.current.rotation.x = paused ? -0.25 : cautious ? 0.25 : working ? 0.9 : talking ? -Math.sin(t * 5) * 0.65 : walking ? stride * 0.8 : 0.05;
-      rightArm.current.rotation.z = paused ? 0.5 : cautious ? 0.18 : 0;
+      // Handset-to-ear takes over the right arm regardless of state/activity: a call is a
+      // separate dimension from the backend's AgentState/Activity (store.calls), not a pose the
+      // existing state/activity switch already covers.
+      if (onCall) {
+        rightArm.current.rotation.x = -2.35;
+        rightArm.current.rotation.z = 0.3;
+      } else {
+        rightArm.current.rotation.x = paused ? -0.25 : cautious ? 0.25 : working ? 0.9 : talking ? -Math.sin(t * 5) * 0.65 : walking ? stride * 0.8 : 0.05;
+        rightArm.current.rotation.z = paused ? 0.5 : cautious ? 0.18 : 0;
+      }
     }
     if (body.current) {
       body.current.rotation.x = agent.state === "REVIEW" ? -0.16 : working ? -0.12 : talking ? Math.sin(t * 3) * 0.045 : 0;
@@ -228,6 +237,11 @@ export function AgentAvatar({
   const lastFloor = useRef<FloorId | null>(null);
   const route = useRef<THREE.Vector3[]>([]);
   const rookie = isRookie(agent);
+  const onCall = useOfficeStore((s) =>
+    Object.values(s.calls).some(
+      (c) => c.endedAt == null && (c.fromAgentId === agent.agentId || c.toAgentIds.includes(agent.agentId)),
+    ),
+  );
 
   useFrame((_frame, delta) => {
     if (!group.current) return;
@@ -280,7 +294,7 @@ export function AgentAvatar({
         onClick(agent.agentId);
       }}
     >
-      <LowPolyAgent agent={agent} rookie={rookie} />
+      <LowPolyAgent agent={agent} rookie={rookie} onCall={onCall} />
     </group>
   );
 }
