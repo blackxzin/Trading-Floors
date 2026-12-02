@@ -11,7 +11,7 @@ Precisa de Java 21, Docker e Node.
 cp .env.example .env            # preencha POSTGRES_PASSWORD (qualquer senha local)
 docker compose up -d --wait     # PostgreSQL em 127.0.0.1:5442
 set -a; . ./.env; set +a
-(cd backend && ./gradlew bootRun)          # API em http://127.0.0.1:8791
+./backend/run-local.sh                     # API em http://127.0.0.1:8791 (roda uma cópia do jar)
 (cd frontend && cp .env.example .env && npm install && npm run dev)   # outro terminal; http://localhost:5173
 ```
 
