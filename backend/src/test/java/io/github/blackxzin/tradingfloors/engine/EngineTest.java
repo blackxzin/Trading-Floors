@@ -148,6 +148,33 @@ class EngineTest {
         assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
     }
 
+    @Test
+    void committedPromotionSurvivesPublishFailureAndResendsAfterRestart() {
+        Engine e = engine();
+        String sessionId = e.sessionId();
+        e.subscribe(published -> {
+            throw new IllegalStateException("simulated publish failure after commit");
+        });
+
+        assertThrows(IllegalStateException.class, () -> e.step(52));
+        long committedSeq = store().eventsAfter(sessionId, 0).getLast().seq();
+        assertEquals(1, events(e, "AGENT_PROMOTED").size());
+        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+
+        Engine restarted = engine();
+        assertEquals(sessionId, restarted.sessionId());
+        assertEquals(committedSeq, restarted.lastSeq());
+        assertEquals(5, json(restarted.snapshot()).get("agents").size());
+        assertEquals(1, events(restarted, "AGENT_PROMOTED").size());
+        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
+        String evaluationId = events(restarted, "PROMOTION_EVALUATED").stream()
+                .filter(x -> x.at("/data/eligible").asBoolean())
+                .findFirst().orElseThrow().at("/data/evaluationId").asText();
+        assertFalse(restarted.promote("agt_crypto", evaluationId));
+        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
+        assertEquals(committedSeq, store().eventsAfter(sessionId, committedSeq - 1).getFirst().seq());
+    }
+
     /** No output may mention anything dated after the simulated clock. */
     @Test
     void nothingFromTheFutureLeavesTheBackend() {
