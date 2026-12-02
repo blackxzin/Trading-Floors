@@ -29,6 +29,11 @@ As duplas questionam as decisões uma da outra. Decisões que afetam mais de uma
 
 Ver [ADR 001](adr/001-conexao-corretoras.md). Resumo: o app tem a tela **"Conectar corretora"** com Exness (conta MT5 Demo) e Binance (Spot Testnet por chave de API). Não existe "entrar com Exness" público; o "entrar com Binance" (OAuth) só sai para parceiros aprovados pela Binance, então fica como adaptador futuro.
 
+## Decisões do Lucas
+
+- Senha MT5 só no `.env` da ponte (ADR 001).
+- Rebaixado tem prioridade na próxima vaga do Laboratório: quando uma promoção abre vaga e há rebaixado esperando, ele ocupa a mesa e não entra novato (ordem de chegada se houver vários).
+
 ## Regras para todos
 
 - Commits nunca levam OpenBot, Claude ou outra IA como coautor (nem `Co-authored-by` de IA, nem "Generated with"). Autor: blackxzin.
