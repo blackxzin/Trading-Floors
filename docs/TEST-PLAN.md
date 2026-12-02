@@ -30,7 +30,7 @@ Responsável: Qa. Base: [especificação](PROMPT.md), [plano da equipe](PLANO.md
 | L05 | Manchete chega à TV, gera conversa referenciada, hipótese no mural, teste e resultado; clicar cada objeto. | Fonte, link, horários e indicador `REPLAY` aparecem; links de evidência e `noteRef` apontam à mesma nota no vault; PC mostra a cadeia da decisão e custo. |
 | L06 | Promover um agente do Lab e repetir comando/evento, inclusive após reinício e com dois pedidos concorrentes. | Mesmo `agentId`, diário e estratégia; exatamente um evento lógico de promoção, uma vaga aberta e **um** novato de especialidade pouco coberta; UI não duplica personagem; elevador mostra transferência e chegada. |
 | L07 | Derrubar backend após evento persistido e antes de publicar; reiniciar e retomar WS. | Estado de agente, replay, promoção e novato persistem; reenvio idempotente não repete efeito; snapshot e fluxo de eventos concordam. |
-| L08 | Mural/TV com dados vazios, fonte atrasada ou indisponível. | Estado vazio legível; última notícia disponível preservada com horário e status corretos; falha da fonte não trava replay. |
+| L08 | Mural/TV antes da primeira notícia ou hipótese do replay. | Estado vazio legível; controles continuam disponíveis; os painéis atualizam quando chegam eventos. Falha de feed ao vivo fica em I06, na fase 3. |
 
 ## Fase 2 — orçamento, decisão e vault
 
