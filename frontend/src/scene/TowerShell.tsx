@@ -14,7 +14,7 @@ function FacadeWindows({ floors, baseY }: { floors: number; baseY: number }) {
     for (let r = 0; r < rows; r += 1) {
       for (let c = 0; c < cols; c += 1) {
         if ((r + c + f) % 5 === 0) continue; // a few dark windows, not a uniform grid
-        cells.push([-(WIDTH / 2 - 0.5) + c * ((WIDTH - 1) / (cols - 1)), baseY + f * FLOOR_HEIGHT + 0.5 + r * 1.1]);
+        cells.push([-(WIDTH / 2 - 0.5) + c * ((WIDTH - 1) / (cols - 1)), baseY + f * FLOOR_HEIGHT + 0.4 + r * 1.1]);
       }
     }
   }
@@ -23,12 +23,12 @@ function FacadeWindows({ floors, baseY }: { floors: number; baseY: number }) {
       {cells.map(([x, y], i) => (
         <group key={i}>
           <mesh position={[x, y, DEPTH / 2 + 0.02]}>
-            <planeGeometry args={[0.55, 0.7]} />
-            <meshStandardMaterial color="#ffe3ab" emissive="#ffcf85" emissiveIntensity={0.55} />
+            <planeGeometry args={[0.3, 0.4]} />
+            <meshStandardMaterial color="#ffe3ab" emissive="#ffcf85" emissiveIntensity={0.3} transparent opacity={0.75} />
           </mesh>
           <mesh position={[x, y, -DEPTH / 2 - 0.02]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.55, 0.7]} />
-            <meshStandardMaterial color="#ffe3ab" emissive="#ffcf85" emissiveIntensity={0.4} />
+            <planeGeometry args={[0.3, 0.4]} />
+            <meshStandardMaterial color="#ffe3ab" emissive="#ffcf85" emissiveIntensity={0.22} transparent opacity={0.7} />
           </mesh>
         </group>
       ))}

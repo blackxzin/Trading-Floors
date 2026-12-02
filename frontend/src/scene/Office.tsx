@@ -10,6 +10,7 @@ import { CityGround } from "./CityGround";
 import { Rooftop } from "./Rooftop";
 import { ElevatorShaft } from "./ElevatorShaft";
 import { Dashboard } from "./Dashboard";
+import { FloorRail } from "./FloorRail";
 
 // Visual-only ground floor below the trading floors (no agents/desks): Boss's art direction adds
 // a lobby/reception below floor 0 while the agent-occupied floors (layout.ts's FLOOR_ORDER) stay
@@ -20,10 +21,14 @@ export function Office({
   onOpenPc,
   onOpenTv,
   onOpenBoard,
+  floorIndex,
+  onSelectFloor,
 }: {
   onOpenPc: (agentId: string) => void;
   onOpenTv: () => void;
   onOpenBoard: () => void;
+  floorIndex: number;
+  onSelectFloor: (index: number) => void;
 }) {
   const desks = useOfficeStore((s) => s.desks);
   const agents = useOfficeStore((s) => s.agents);
@@ -45,9 +50,10 @@ export function Office({
     <group>
       <NightBackdrop />
       <TowerShell baseY={LOBBY_Y} topY={ROOFTOP_Y} />
-      <CityGround />
+      <CityGround y={LOBBY_Y} />
       <Lobby y={LOBBY_Y} />
       <ElevatorShaft topY={ROOFTOP_Y} />
+      <FloorRail floorIndex={floorIndex} onSelectFloor={onSelectFloor} agentsByFloor={agentsByFloor} />
       {FLOOR_ORDER.map((floor, i) => (
         <group key={floor.id}>
           <Floor

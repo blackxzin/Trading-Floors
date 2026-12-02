@@ -51,12 +51,27 @@ function Hills() {
   );
 }
 
-const SKYLINE = [
-  { x: -14, z: -16, w: 2.2, h: 10 }, { x: -9, z: -18, w: 1.6, h: 14 }, { x: -4, z: -20, w: 2.6, h: 8 },
-  { x: 5, z: -19, w: 2, h: 16 }, { x: 10, z: -17, w: 1.8, h: 11 }, { x: 15, z: -15, w: 2.4, h: 13 },
-  { x: -17, z: -10, w: 1.8, h: 9 }, { x: 17, z: -9, w: 1.6, h: 7 }, { x: -24, z: -24, w: 2, h: 12 },
-  { x: 24, z: -22, w: 2.2, h: 15 }, { x: -30, z: -34, w: 2.6, h: 10 }, { x: 30, z: -30, w: 2.4, h: 9 },
-];
+function generateSkyline(): { x: number; z: number; w: number; h: number }[] {
+  const out: { x: number; z: number; w: number; h: number }[] = [];
+  const rings = [
+    { z: -14, spacing: 2.6, count: 18, h: [6, 11] },
+    { z: -22, spacing: 2.8, count: 20, h: [8, 16] },
+    { z: -32, spacing: 3.2, count: 20, h: [7, 14] },
+    { z: -44, spacing: 3.6, count: 18, h: [9, 18] },
+  ] as const;
+  for (const ring of rings) {
+    const span = ring.spacing * (ring.count - 1);
+    for (let i = 0; i < ring.count; i += 1) {
+      const x = -span / 2 + i * ring.spacing + (Math.random() - 0.5) * 0.6;
+      const h = ring.h[0] + Math.random() * (ring.h[1] - ring.h[0]);
+      const w = 1.6 + Math.random() * 1.4;
+      out.push({ x, z: ring.z - Math.random() * 3, w, h });
+    }
+  }
+  return out;
+}
+
+const SKYLINE = generateSkyline();
 
 function LitWindows({ w, h }: { w: number; h: number }) {
   const cols = Math.max(2, Math.round(w / 0.5));
@@ -100,7 +115,7 @@ function DistantSkyline() {
 // (thousands of individual meshes would tank frame rate; one draw call does not).
 function CityLightsField() {
   const { geometry, warm } = useMemo(() => {
-    const count = 1400;
+    const count = 2600;
     const geo = new THREE.PlaneGeometry(0.1, 0.1);
     const dummy = new THREE.Object3D();
     const colorArray = new Float32Array(count * 3);
@@ -123,10 +138,10 @@ function CityLightsField() {
     );
     for (let i = 0; i < warm.count; i += 1) {
       const angle = Math.random() * Math.PI * 2;
-      const radius = 20 + Math.random() * 60;
+      const radius = 12 + Math.random() * 70;
       const x = Math.cos(angle) * radius;
-      const z = -Math.abs(Math.sin(angle) * radius) - 10;
-      const y = Math.random() * 3 - 0.5;
+      const z = -Math.abs(Math.sin(angle) * radius) - 8;
+      const y = Math.random() * 2.5 - 0.6;
       warm.dummy.position.set(x, y, z);
       warm.dummy.scale.setScalar(0.6 + Math.random() * 1.4);
       warm.dummy.updateMatrix();
@@ -140,12 +155,23 @@ function CityLightsField() {
   return <primitive object={ref} />;
 }
 
+// Grounds the distant skyline so it reads as sitting on the city, not floating in the sky.
+function DistantGround() {
+  return (
+    <mesh position={[0, -0.6, -30]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[220, 90]} />
+      <meshBasicMaterial color="#06070d" />
+    </mesh>
+  );
+}
+
 export function NightBackdrop() {
   return (
     <group>
       <SkyDome />
       <Stars radius={82} depth={30} count={1200} factor={1.6} fade speed={0.2} />
       <Hills />
+      <DistantGround />
       <DistantSkyline />
       <CityLightsField />
     </group>

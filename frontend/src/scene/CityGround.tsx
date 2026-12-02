@@ -69,7 +69,7 @@ function StreetLamp({ x, z }: { x: number; z: number }) {
   );
 }
 
-export function CityGround() {
+export function CityGround({ y = 0 }: { y?: number }) {
   const trees = useMemo(
     () => [
       [-9, 5], [9, 5], [-9, 12], [9, 12], [-10, -2], [10, -2],
@@ -90,7 +90,7 @@ export function CityGround() {
   );
 
   return (
-    <group>
+    <group position={[0, y, 0]}>
       {/* Sidewalk + street. */}
       <mesh position={[0, -0.02, 9]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[30, 7]} />
