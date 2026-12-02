@@ -12,7 +12,7 @@ cp .env.example .env            # preencha POSTGRES_PASSWORD (qualquer senha loc
 docker compose up -d --wait     # PostgreSQL em 127.0.0.1:5442
 set -a; . ./.env; set +a
 (cd backend && ./gradlew bootRun)          # API em http://127.0.0.1:8791
-(cd frontend && npm install && npm run dev)   # outro terminal; http://localhost:5173
+(cd frontend && cp .env.example .env && npm install && npm run dev)   # outro terminal; http://localhost:5173
 ```
 
 Portas ocupadas? Use `SERVER_PORT` e `POSTGRES_PORT`.
@@ -41,7 +41,7 @@ grava em subpastas `ses_…` (ignoradas pelo Git), para uma sessão nova não en
 
 ```bash
 (cd backend && ./gradlew test)   # usa H2 em memória; não precisa de Docker
-(cd frontend && npm test)
+(cd frontend && npm run build)  # ainda sem testes automatizados no frontend
 ```
 
 ## Pendente (fases 2 a 4)
