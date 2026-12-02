@@ -1,4 +1,4 @@
-import type { AgentChart, AgentDetail, Hypothesis, News, Snapshot } from "./types";
+import type { AgentChart, AgentDetail, Call, Hypothesis, News, Snapshot } from "./types";
 import { API_BASE as BASE } from "./config";
 
 export class ApiError extends Error {
@@ -41,6 +41,7 @@ export const api = {
   news: (before?: string, limit = 50) =>
     get<{ items: News[]; nextBefore?: string }>(`/news?${before ? `before=${encodeURIComponent(before)}&` : ""}limit=${limit}`),
   hypotheses: (market?: string) => get<{ items: Hypothesis[] }>(`/hypotheses${market ? `?market=${encodeURIComponent(market)}` : ""}`),
+  call: (id: string) => get<Call>(`/calls/${encodeURIComponent(id)}`),
   note: (ref: string) =>
     get<{ noteRef: string; frontmatter: Record<string, unknown>; markdown: string; obsidianUri: string }>(
       `/notes?ref=${encodeURIComponent(ref)}`,

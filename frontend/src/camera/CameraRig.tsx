@@ -29,16 +29,29 @@ export function CameraRig({
   mode,
   floorIndex,
   followAgentId,
+  onExitFirstPerson,
 }: {
   mode: CameraMode;
   floorIndex: number;
   followAgentId: string | null;
+  onExitFirstPerson?: () => void;
 }) {
   const { camera } = useThree();
   const orbitRef = useRef<OrbitControlsImpl>(null);
   const keys = useKeyboard();
   const agents = useOfficeStore((s) => s.agents);
   const desks = useOfficeStore((s) => s.desks);
+
+  useEffect(() => {
+    if (mode !== "firstPerson") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      document.exitPointerLock?.();
+      onExitFirstPerson?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mode, onExitFirstPerson]);
 
   useEffect(() => {
     if (mode !== "orbit") return;

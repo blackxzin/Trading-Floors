@@ -26,6 +26,8 @@ export function Floor({
   agentsByDesk,
   onOpenPc,
   onOpenBoard,
+  onOpenCall,
+  onSelectFloor,
 }: {
   label: string;
   y: number;
@@ -34,6 +36,8 @@ export function Floor({
   onOpenPc: (agentId: string) => void;
   onOpenTv: () => void;
   onOpenBoard: () => void;
+  onOpenCall: (agentId: string) => void;
+  onSelectFloor: () => void;
 }) {
   const style = LEVEL_STYLE[label] || LEVEL_STYLE.Laboratório;
   return (
@@ -75,8 +79,36 @@ export function Floor({
       {[-3.2, 0, 3.2].map((x) => (
         <mesh key={x} position={[x, 1.35, -3.8]}>
           <boxGeometry args={[3.12, 2.65, 0.16]} />
-          <meshStandardMaterial color={x === 0 ? "#493526" : "#5b4030"} roughness={0.88} />
+          <meshStandardMaterial color={x === 0 ? "#76543a" : "#856044"} roughness={0.82} />
         </mesh>
+      ))}
+      <mesh position={[-3.45, 2.48, -3.68]}>
+        <boxGeometry args={[2.15, 0.42, 0.08]} />
+        <meshStandardMaterial color="#654b30" metalness={0.25} roughness={0.65} />
+      </mesh>
+      <mesh position={[-3.45, 2.48, -3.625]}>
+        <boxGeometry args={[2.05, 0.035, 0.02]} />
+        <meshStandardMaterial color="#d0a951" metalness={0.75} roughness={0.3} />
+      </mesh>
+      <Text position={[-3.45, 2.48, -3.61]} fontSize={0.14} anchorX="center" anchorY="middle" color="#f2d99c" outlineColor="#33251a" outlineWidth={0.006}>
+        {label.toUpperCase()}
+      </Text>
+
+      {[-1, 1].map((side) => (
+        <group key={side} position={[side * 4.05, 0, -1.85]}>
+          <mesh position={[0, 0.16, 0]} castShadow>
+            <cylinderGeometry args={[0.22, 0.28, 0.32, 7]} />
+            <meshStandardMaterial color="#76543b" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.57, 0]} castShadow>
+            <icosahedronGeometry args={[0.38, 1]} />
+            <meshStandardMaterial color="#31583d" roughness={0.9} />
+          </mesh>
+          <mesh position={[-0.16, 0.5, 0.04]}>
+            <icosahedronGeometry args={[0.22, 0]} />
+            <meshStandardMaterial color="#3b7048" roughness={0.9} />
+          </mesh>
+        </group>
       ))}
       <mesh position={[0, 0.08, -3.86]}><boxGeometry args={[9.4, 0.16, 0.12]} /><meshStandardMaterial color={style.trim} /></mesh>
 
@@ -85,11 +117,15 @@ export function Floor({
           key={desk.deskId}
           position={deskLocalPosition(i, desks.length)}
           agent={agentsByDesk[desk.deskId]}
+          onOpenCall={() => {
+            const agent = agentsByDesk[desk.deskId];
+            if (agent) onOpenCall(agent.agentId);
+          }}
           onClick={() => agentsByDesk[desk.deskId] && onOpenPc(agentsByDesk[desk.deskId].agentId)}
         />
       ))}
 
-      <group position={ELEVATOR_LOCAL} rotation={[0, Math.PI, 0]}>
+      <group position={ELEVATOR_LOCAL} rotation={[0, Math.PI, 0]} onClick={(event) => { event.stopPropagation(); onSelectFloor(); }}>
         <mesh position={[0, 1.05, 0]} castShadow><boxGeometry args={[1.22, 2.12, 0.62]} /><meshStandardMaterial color="#52606a" metalness={0.38} roughness={0.42} /></mesh>
         <mesh position={[-0.255, 1.02, -0.325]}><boxGeometry args={[0.49, 1.82, 0.035]} /><meshStandardMaterial color="#9caab2" metalness={0.62} roughness={0.34} /></mesh>
         <mesh position={[0.255, 1.02, -0.325]}><boxGeometry args={[0.49, 1.82, 0.035]} /><meshStandardMaterial color="#788994" metalness={0.62} roughness={0.34} /></mesh>
@@ -121,9 +157,6 @@ export function Floor({
         })}
       </group>
 
-      <Text position={[-3.95, 2.15, 3.5]} fontSize={0.25} anchorX="left" anchorY="middle" color="#f5f7fb" outlineColor="#172027" outlineWidth={0.008}>
-        {label.toUpperCase()}
-      </Text>
     </group>
   );
 }

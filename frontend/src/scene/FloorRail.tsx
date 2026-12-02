@@ -53,20 +53,27 @@ export function FloorRail({
             onPointerOver={(event) => { event.stopPropagation(); setHovered(index); }}
             onPointerOut={() => setHovered(null)}
           >
-            <Line points={[[4.55, level.y, 2.55], [5.45, level.y, 2.55], [5.95, level.y + 0.38, 2.55]]} color={selected ? "#62e8f1" : "#d7b45f"} lineWidth={selected ? 2 : 1} />
-            <mesh position={[7.35, level.y + 0.38, 2.55]}>
-              <planeGeometry args={[3.35, 0.76]} />
+            <Line points={[[4.55, level.y, 2.55], [5.45, level.y, 2.55], [5.82, level.y + 0.38, 2.55]]} color={selected ? "#62e8f1" : "#e0bd68"} lineWidth={selected ? 2.5 : 1.7} />
+            <mesh position={[8.1, level.y + 0.38, 2.55]}>
+              <planeGeometry args={[4.35, 0.86]} />
               <meshBasicMaterial color={selected ? "#174c55" : "#171e27"} transparent opacity={selected ? 0.94 : 0.88} side={2} />
             </mesh>
-            <Text position={[5.95, level.y + 0.37, 2.58]} fontSize={0.24} anchorX="left" anchorY="middle" color={selected ? "#8df7ff" : "#f2d38a"} outlineColor="#10151b" outlineWidth={0.012}>
-              {`${String(index + 1).padStart(2, "0")}  ${level.label.toUpperCase()}`}
+            <mesh position={[6.14, level.y + 0.38, 2.59]}>
+              <planeGeometry args={[0.48, 0.58]} />
+              <meshBasicMaterial color={selected ? "#65dce5" : "#d2ad59"} />
+            </mesh>
+            <Text position={[6.14, level.y + 0.38, 2.62]} fontSize={0.17} anchorX="center" anchorY="middle" color="#17212a" outlineColor="#e8c870" outlineWidth={0.003}>
+              {String(index + 1).padStart(2, "0")}
             </Text>
-            <mesh position={[7.35, level.y + 0.38, 2.6]}>
-              <planeGeometry args={[3.55, 0.82]} />
+            <Text position={[6.52, level.y + 0.37, 2.58]} fontSize={0.31} anchorX="left" anchorY="middle" color={selected ? "#8df7ff" : "#f2d38a"} outlineColor="#10151b" outlineWidth={0.016}>
+              {level.label.toUpperCase()}
+            </Text>
+            <mesh position={[8.1, level.y + 0.38, 2.6]}>
+              <planeGeometry args={[4.5, 0.92]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
             {selected && (
-              <Text position={[5.98, level.y - 0.17, 2.58]} fontSize={0.13} anchorX="left" anchorY="top" color="#d6f9fc" outlineColor="#10151b" outlineWidth={0.008}>
+              <Text position={[6.52, level.y - 0.17, 2.58]} fontSize={0.16} anchorX="left" anchorY="top" color="#d6f9fc" outlineColor="#10151b" outlineWidth={0.01}>
                 {levelStatus(agents)}
               </Text>
             )}

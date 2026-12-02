@@ -9,17 +9,18 @@ import { PcPanel } from "./panels/PcPanel";
 import { TvPanel } from "./panels/TvPanel";
 import { BoardPanel } from "./panels/BoardPanel";
 import { AgentListPanel } from "./panels/AgentListPanel";
+import { CallPanel } from "./panels/CallPanel";
+import { CallsPanel } from "./panels/CallsPanel";
 import { useOfficeStore } from "./store/officeStore";
 
-// "call" is wired here (state + the onOpenCall trigger from the rooftop lounge phone) but has no
-// render case yet — Deve front end 2 owns CallPanel/CallsPanel (Boss's rooftop-phone task) and
-// adds the `panel?.kind === "call"` render line alongside it.
+// Accessible HTML dialogs stay outside the 3D canvas, including call history/details.
 type Panel =
   | { kind: "pc"; agentId: string }
   | { kind: "tv" }
   | { kind: "board" }
   | { kind: "agents" }
   | { kind: "call"; callId?: string }
+  | { kind: "calls" }
   | null;
 
 // Wires the 3D office to GET /snapshot + the WS events (store/officeStore.ts) and renders the
@@ -56,7 +57,7 @@ export default function App() {
             floorIndex={floorIndex}
             onSelectFloor={(index) => { setFloorIndex(index); setMode("orbit"); }}
           />
-          <CameraRig mode={mode} floorIndex={floorIndex} followAgentId={followAgentId} />
+          <CameraRig mode={mode} floorIndex={floorIndex} followAgentId={followAgentId} onExitFirstPerson={() => setMode("orbit")} />
         </Canvas>
       </SceneErrorBoundary>
 
@@ -82,6 +83,9 @@ export default function App() {
           <button type="button" onClick={() => setPanel({ kind: "board" })}>
             board
           </button>
+          <button type="button" onClick={() => setPanel({ kind: "calls" })}>
+            calls
+          </button>
         </div>
       </div>
 
@@ -90,6 +94,15 @@ export default function App() {
       {panel?.kind === "board" && <BoardPanel onClose={() => setPanel(null)} />}
       {panel?.kind === "agents" && (
         <AgentListPanel onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })} onClose={() => setPanel(null)} />
+      )}
+      {panel?.kind === "calls" && (
+        <CallsPanel onOpenCall={(callId) => setPanel({ kind: "call", callId })} onClose={() => setPanel(null)} />
+      )}
+      {panel?.kind === "call" && panel.callId && (
+        <CallPanel callId={panel.callId} onOpenCall={(callId) => setPanel({ kind: "call", callId })} onClose={() => setPanel(null)} />
+      )}
+      {panel?.kind === "call" && !panel.callId && (
+        <CallsPanel onOpenCall={(callId) => setPanel({ kind: "call", callId })} onClose={() => setPanel(null)} />
       )}
     </>
   );

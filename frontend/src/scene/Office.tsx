@@ -74,6 +74,7 @@ export function Office({
               );
               onOpenCall?.(active?.callId);
             }}
+            onSelectFloor={() => onSelectFloor(i + 1)}
           />
           <Dashboard y={i * FLOOR_HEIGHT} agents={agentsByFloor[floor.id] || []} />
         </group>

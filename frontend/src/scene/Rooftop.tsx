@@ -79,12 +79,12 @@ export function Rooftop({
       {/* White sofa (ROOFTOP_SOFA_LOCAL in layout.ts), facing the TV: backrest on the far side
           from the screen, matching AgentAvatar's fixed -Z heading (so a seated agent looks at the
           TV, not off to the side). */}
-      <group position={[3.25, 0, -0.9]}>
+      <group position={[3.25, 0, -0.9]} onClick={(e) => { e.stopPropagation(); onOpenCall?.(activeLoungeCallId); }}>
         <mesh position={[0, 0.18, 0]}><boxGeometry args={[1.16, 0.38, 0.54]} /><meshStandardMaterial color="#eef0ee" roughness={0.9} /></mesh>
         <mesh position={[0, 0.43, 0.19]}><boxGeometry args={[1.16, 0.52, 0.15]} /><meshStandardMaterial color="#e2e5e2" roughness={0.9} /></mesh>
       </group>
       {/* Second seat beside it, same orientation. */}
-      <group position={[2.0, 0, -0.9]}>
+      <group position={[2.0, 0, -0.9]} onClick={(e) => { e.stopPropagation(); onOpenCall?.(activeLoungeCallId); }}>
         <mesh position={[0, 0.18, 0]}><boxGeometry args={[0.6, 0.38, 0.54]} /><meshStandardMaterial color="#eef0ee" roughness={0.9} /></mesh>
         <mesh position={[0, 0.43, 0.19]}><boxGeometry args={[0.6, 0.52, 0.15]} /><meshStandardMaterial color="#e2e5e2" roughness={0.9} /></mesh>
       </group>
