@@ -35,7 +35,10 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       aggregateExposure: "0",
       globalLimit: "0",
       allocatedLimits: "0",
+      allocations: [],
     },
+    round: { roundId: "round_1", index: 1, startTime: "t", endTime: "t", status: "OPEN" },
+    rules: { globalLimit: "300.00", ladder: ["25.00", "35.00", "50.00"], maxLossPct: "0.30", cautiousFactor: "0.50", promotion: [] },
     brokers: [],
     desks: [],
     agents: [agent()],
@@ -148,6 +151,35 @@ describe("reduceEvent", () => {
     expect(result.calls["call_missed"].endedAt).toBe("t");
     expect(result.calls["call_missed"].summary).toBe("recap only");
     expect(result.calls["call_missed"].toAgentIds).toEqual([]);
+  });
+
+  it("ROUND_STARTED/ROUND_FINISHED update the live round", () => {
+    let state = applySnapshot(snapshot());
+    state = reduceEvent(state, {
+      type: "ROUND_FINISHED",
+      data: { round: { roundId: "round_2", index: 2, startTime: "t", endTime: "t", status: "OPEN" } },
+    });
+    expect(state.round?.roundId).toBe("round_2");
+  });
+
+  it("AGENT_DEMOTED with no free Lab desk patches awaitingLabSeat (v1.2)", () => {
+    const state = applySnapshot(snapshot());
+    const result = reduceEvent(state, {
+      type: "AGENT_DEMOTED",
+      agentId: "agt_crypto",
+      data: { toFloor: "LAB", toDeskId: "desk_lab_1", awaitingLabSeat: true },
+    });
+    expect(result.agents["agt_crypto"].awaitingLabSeat).toBe(true);
+  });
+
+  it("AGENT_PROMOTED without awaitingLabSeat clears a stale true", () => {
+    let state = applySnapshot(snapshot({ agents: [agent({ awaitingLabSeat: true })] }));
+    state = reduceEvent(state, {
+      type: "AGENT_PROMOTED",
+      agentId: "agt_crypto",
+      data: { toFloor: "SIM_DESK", toDeskId: "desk_sim_1" },
+    });
+    expect(state.agents["agt_crypto"].awaitingLabSeat).toBe(false);
   });
 
   it("NEWS_RECEIVED prepends and caps at MAX_FEED (50)", () => {

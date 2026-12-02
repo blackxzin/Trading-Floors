@@ -10,6 +10,8 @@ import type {
   News,
   Portfolio,
   Replay,
+  Round,
+  Rules,
   Snapshot,
   WsEnvelope,
 } from "../api/types";
@@ -19,6 +21,8 @@ export interface OfficeData {
   replay: Replay | null;
   globalPause: { paused: boolean; reason?: string } | null;
   account: Account | null;
+  round: Round | null;
+  rules: Rules | null;
   portfolios: Record<string, Portfolio>;
   brokers: BrokerStatus[];
   desks: Desk[];
@@ -38,6 +42,8 @@ export function emptyOfficeData(): OfficeData {
     replay: null,
     globalPause: null,
     account: null,
+    round: null,
+    rules: null,
     portfolios: {},
     brokers: [],
     desks: [],
@@ -56,6 +62,8 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     replay: snap.replay,
     globalPause: { paused: snap.globalPause },
     account: snap.account,
+    round: snap.round,
+    rules: snap.rules,
     portfolios: byId(snap.portfolios, (p) => p.agentId),
     brokers: snap.brokers,
     desks: snap.desks,
@@ -122,8 +130,15 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
     case "AGENT_DEMOTED": {
       const toFloor = data.toFloor as Agent["floor"] | undefined;
       const toDeskId = (data.toDeskId ?? data.fromDeskId) as string | undefined;
-      return patchAgent(state, evt.agentId, { floor: toFloor, deskId: toDeskId });
+      // v1.2: a demotion with no free Lab desk leaves toFloor === fromFloor and sets
+      // awaitingLabSeat instead of actually moving the agent; always patch it (defaulting false)
+      // so a later promotion/reassignment clears a stale true.
+      const awaitingLabSeat = Boolean(data.awaitingLabSeat);
+      return patchAgent(state, evt.agentId, { floor: toFloor, deskId: toDeskId, awaitingLabSeat });
     }
+    case "ROUND_STARTED":
+    case "ROUND_FINISHED":
+      return data.round ? { ...state, round: data.round as Round } : state;
     case "ROOKIE_JOINED": {
       if (!data.agent) return state;
       const a = data.agent as Agent;

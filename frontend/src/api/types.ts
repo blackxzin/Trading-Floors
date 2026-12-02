@@ -24,6 +24,9 @@ export interface Agent {
   sessionPnl: string;
   joinedAt: string;
   noteRef: string;
+  // v1.2 (section 8): true only right after a demotion when the Lab has no free desk — the agent
+  // stays on fromFloor (toFloor === fromFloor) in REVIEW instead of actually moving.
+  awaitingLabSeat?: boolean;
 }
 
 export interface Desk {
@@ -139,6 +142,13 @@ export interface Order {
   updatedAt: string;
 }
 
+export interface Allocation {
+  agentId: string;
+  limit: string;
+  marginUsed: string;
+  exposure: string;
+}
+
 export interface Account {
   currency: "USD";
   initialBalance: string;
@@ -149,6 +159,29 @@ export interface Account {
   aggregateExposure: string;
   globalLimit: string;
   allocatedLimits: string;
+  allocations: Allocation[];
+}
+
+export interface Round {
+  roundId: string;
+  index: number;
+  startTime: string;
+  endTime: string;
+  status: "OPEN" | "CLOSED";
+}
+
+// `Criterion sem current/met` per section 8 — just the rule definition, not an agent's progress.
+export interface PromotionRule {
+  code: string;
+  required: string;
+}
+
+export interface Rules {
+  globalLimit: string;
+  ladder: string[];
+  maxLossPct: string;
+  cautiousFactor: string;
+  promotion: PromotionRule[];
 }
 
 export interface Portfolio {
@@ -165,10 +198,45 @@ export interface Budget {
   agentId: string;
   roundId: string;
   limit: string;
+  effectiveLimit: string;
   balance: string;
-  nextLimit?: string;
-  maxLoss: string;
+  nextLimit?: string | null;
+  // Live backend sends null before the round's first loss is known, not just when there's none.
+  maxLoss: string | null;
+  lossUsed: string;
   marginUsed: string;
+  approvedStreak: number;
+}
+
+export type ReasonCode =
+  | "ROUND_LOSS"
+  | "ROUND_APPROVED"
+  | "RULE_VIOLATION"
+  | "MAX_LOSS"
+  | "DEMOTION"
+  | "PROMOTION"
+  | "REVIEW_DONE"
+  | "STREAK"
+  | "MANUAL_PAUSE"
+  | "MANUAL_RESUME";
+
+export interface BudgetHistoryEntry {
+  time: string;
+  roundId: string;
+  previousLimit: string;
+  limit: string;
+  reasonCode: ReasonCode;
+  reason: string;
+  causeEventId?: string;
+}
+
+export interface StateHistoryEntry {
+  time: string;
+  from: AgentState;
+  to: AgentState;
+  reasonCode: ReasonCode;
+  reason: string;
+  causeEventId?: string;
 }
 
 export interface Criterion {
@@ -196,6 +264,8 @@ export interface Snapshot {
   // to {paused, reason?} in the store, matching the GLOBAL_PAUSE_CHANGED event's shape (section 3).
   globalPause: boolean;
   account: Account;
+  round: Round;
+  rules: Rules;
   brokers: BrokerStatus[];
   desks: Desk[];
   agents: Agent[];
@@ -231,8 +301,8 @@ export interface AgentDetail {
   agent: Agent;
   portfolio: Portfolio;
   budget: Budget;
-  budgetHistory: Budget[];
-  stateHistory: { from: AgentState; to: AgentState; reasonCode: string; reason: string; time: string }[];
+  budgetHistory: BudgetHistoryEntry[];
+  stateHistory: StateHistoryEntry[];
   criteria: Criterion[];
   orders: Order[];
   lastDecision: string | null;

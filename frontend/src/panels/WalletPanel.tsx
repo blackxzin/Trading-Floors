@@ -2,11 +2,12 @@ import { useOfficeStore } from "../store/officeStore";
 import { Panel } from "./Panel";
 
 // Phase 2 (Boss): the global demo-account view across the shared US$1,800 wallet — equity,
-// aggregate exposure, global limit — plus the per-agent allocation (round cap, used margin, max
-// loss) that the global limit is split into. All backend data already in the Phase 1 contract
-// (Account/Budget, section 5); no client-computed numbers.
+// aggregate exposure, global limit, round, and each agent's allocation (round cap, effective
+// limit while CAUTIOUS/REVIEW, used margin, max loss, loss used, approved-round streak). All
+// backend data per contract v1.2 section 8; no client-computed numbers.
 export function WalletPanel({ onOpenPc, onClose }: { onOpenPc: (agentId: string) => void; onClose: () => void }) {
   const account = useOfficeStore((s) => s.account);
+  const round = useOfficeStore((s) => s.round);
   const budgets = useOfficeStore((s) => s.budgets);
   const agents = useOfficeStore((s) => s.agents);
 
@@ -29,16 +30,39 @@ export function WalletPanel({ onOpenPc, onClose }: { onOpenPc: (agentId: string)
             global limit {account.globalLimit} · allocated {account.allocatedLimits} · aggregate exposure{" "}
             {account.aggregateExposure}
           </p>
+          {round && (
+            <p>
+              <small>
+                round {round.index} · {round.status.toLowerCase()}
+              </small>
+            </p>
+          )}
         </section>
       )}
       <section>
-        <b>per-agent allocation</b>
+        <b>global allocation</b>
+        <ul className="panel-list">
+          {account?.allocations.map((a) => (
+            <li key={a.agentId} className="agent-list-item">
+              <span>
+                {agents[a.agentId]?.name ?? a.agentId} · limit {a.limit} · margin used {a.marginUsed} · exposure{" "}
+                {a.exposure}
+              </span>
+            </li>
+          ))}
+          {(!account || account.allocations.length === 0) && <li>no allocations yet</li>}
+        </ul>
+      </section>
+      <section>
+        <b>per-agent round budget</b>
         <ul className="panel-list">
           {rows.map(({ budget, agent }) => (
             <li key={budget.agentId} className="agent-list-item">
               <span>
-                {agent!.name} · round cap {budget.limit} · balance {budget.balance} · used margin {budget.marginUsed} ·
-                max loss {budget.maxLoss}
+                {agent!.name} · round cap {budget.limit}
+                {budget.effectiveLimit !== budget.limit && ` (effective ${budget.effectiveLimit})`} · balance{" "}
+                {budget.balance} · used margin {budget.marginUsed} · max loss {budget.maxLoss ?? "–"} · loss used{" "}
+                {budget.lossUsed} · streak {budget.approvedStreak}
                 {budget.nextLimit && ` · next cap ${budget.nextLimit}`}
               </span>
               <button type="button" onClick={() => onOpenPc(budget.agentId)}>
