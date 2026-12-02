@@ -138,7 +138,9 @@ public final class Model {
             }
             if (ok) {
                 BigDecimal top = initialLimit.max(ladder.get(ladder.size() - 1));
-                ok = top.multiply(BigDecimal.valueOf(seats)).compareTo(account) <= 0;
+                // allocations (all seats at the top limit) fit the account; no single cap exceeds the exposure cap,
+                // and the aggregate margin is held under globalLimit by Risk.check on every order
+                ok = top.multiply(BigDecimal.valueOf(seats)).compareTo(account) <= 0 && top.compareTo(globalLimit) <= 0;
             }
             if (!ok) {
                 throw new IllegalStateException("Invalid trading rules");

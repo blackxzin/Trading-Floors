@@ -551,6 +551,9 @@ class EngineTest {
         Model.Rules noSample = new Model.Rules();
         noSample.minTrades = 0;
         assertThrows(IllegalStateException.class, () -> noSample.validate(new BigDecimal("1800"), 16));
+        Model.Rules capAboveGlobal = new Model.Rules();
+        capAboveGlobal.globalLimit = new BigDecimal("40");
+        assertThrows(IllegalStateException.class, () -> capAboveGlobal.validate(new BigDecimal("1800"), 16));
         new Model.Rules().validate(new BigDecimal("1800"), 16);
     }
 

@@ -202,6 +202,10 @@ Posições abertas são encerradas no fim da rodada. Esse fechamento forçado s�
 - `balance` começa a rodada igual a `limit`; `effectiveLimit` = `limit` (metade se `CAUTIOUS`, 0 se `REVIEW`/`PAUSED`).
 - `balance` = `limit` + P&L realizado + não realizado − taxas da rodada; `lossUsed` = máx(0, `limit` − `balance`),
   reavaliado a cada passo.
+- Dois tetos diferentes: o **teto de alocação** é o orçamento de cada agente (a soma possível, 16 mesas no maior
+  degrau, cabe na conta de US$ 1.800); o **limite global** (`globalLimit`) é o teto de **margem aberta somada**,
+  conferido em cada ordem. A soma dos orçamentos pode passar do `globalLimit`; a margem aberta não. Nenhum teto
+  individual pode ser maior que o `globalLimit`. O servidor recusa iniciar se a configuração violar isso.
 - `maxLoss` = 30% do `limit`. Atingida: novas ordens recusadas com `MAX_LOSS`.
 - Escada de teto `[25, 35, 50]`. Demo: limite 50, termina com 35 → próximo teto **25**; cada sequência de
   rodadas aprovadas sobe um degrau (25 → 35 → 50).
