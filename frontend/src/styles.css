@@ -31,6 +31,7 @@ canvas { display: block; }
   top: 10px;
   left: 10px;
   right: 10px;
+  z-index: 10; /* L02 (Boss): must stay above the <canvas> in every camera mode, incl. first-person */
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -123,6 +124,9 @@ button:focus-visible, select:focus-visible, a:focus-visible {
   margin-top: 4px;
 }
 .agent-list-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.call-text, .call-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-lines { padding-left: 24px; }
+.call-lines li { margin: 6px 0; }
 .panel-note-preview {
   background: rgba(0,0,0,.3);
   border: 1px solid rgba(255,255,255,.12);
