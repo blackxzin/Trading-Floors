@@ -1,13 +1,33 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { AgentChart, AgentDetail } from "../api/types";
+import type { AgentChart, AgentDetail, RawFill } from "../api/types";
 import { Panel } from "./Panel";
 
 export function lastDecisionText(d: AgentDetail["lastDecision"]): string {
   return d || "none yet";
 }
 
-export function totalFees(fills: AgentChart["fills"]): number {
+export interface NormalizedFill {
+  id: string;
+  price: string;
+  fee: string;
+  volume: string;
+}
+
+// The backend's chart fills are currently full Order objects, not the contract's {fillId, price,
+// volume, fee} (QA, Phase 1): read whichever field name is actually there instead of assuming one,
+// so a price/fee doesn't silently render as blank, and give every row a stable id for React's key
+// (two different orders sharing the same missing `fillId` was the "duplicate key" warning).
+export function normalizeFill(raw: RawFill, index: number): NormalizedFill {
+  return {
+    id: String(raw.fillId ?? raw.orderId ?? `fill_${index}`),
+    price: String(raw.price ?? raw.avgFillPrice ?? ""),
+    fee: String(raw.fee ?? raw.fees ?? "0"),
+    volume: String(raw.volume ?? ""),
+  };
+}
+
+export function totalFees(fills: NormalizedFill[]): number {
   return fills.reduce((sum, f) => sum + Number(f.fee || 0), 0);
 }
 
@@ -92,25 +112,28 @@ export function PcPanel({ agentId, onClose }: { agentId: string; onClose: () => 
           <section>
             <b>chart</b>
             {!chart && detail.agent.symbol && <p>loading…</p>}
-            {chart && (
-              <>
-                <p className="panel-sparkline">
-                  {chart.bars.length === 0 ? "no bars yet" : chart.bars.slice(-20).map((b) => b.close).join(" → ")}
-                </p>
-                <b>execution cost</b>
-                <ul>
-                  {chart.fills.slice(-10).map((f) => (
-                    <li key={f.fillId}>
-                      {f.volume} @ {f.price} — fee {f.fee}
-                    </li>
-                  ))}
-                  {chart.fills.length === 0 && <li>no fills yet</li>}
-                </ul>
-                <p>
-                  <small>total fees: {totalFees(chart.fills).toFixed(2)}</small>
-                </p>
-              </>
-            )}
+            {chart && (() => {
+              const fills = chart.fills.map(normalizeFill);
+              return (
+                <>
+                  <p className="panel-sparkline">
+                    {chart.bars.length === 0 ? "no bars yet" : chart.bars.slice(-20).map((b) => b.close).join(" → ")}
+                  </p>
+                  <b>execution cost</b>
+                  <ul>
+                    {fills.slice(-10).map((f) => (
+                      <li key={f.id}>
+                        {f.volume} @ {f.price} — fee {f.fee}
+                      </li>
+                    ))}
+                    {fills.length === 0 && <li>no fills yet</li>}
+                  </ul>
+                  <p>
+                    <small>total fees: {totalFees(fills).toFixed(2)}</small>
+                  </p>
+                </>
+              );
+            })()}
           </section>
         </>
       )}

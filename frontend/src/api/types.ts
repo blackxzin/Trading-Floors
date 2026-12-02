@@ -196,18 +196,15 @@ export interface ChartBar {
   volume?: string;
 }
 
-export interface ChartFill {
-  fillId: string;
-  orderId?: string;
-  price: string;
-  volume: string;
-  fee: string;
-  time: string;
-}
+// The contract names this `fills` with {fillId, price, volume, fee, time}, but the running
+// backend's GET /agents/{id}/chart actually returns full Order objects here (orderId,
+// avgFillPrice, fees, ...) — QA (Phase 1). Kept loose on purpose; src/panels/PcPanel.tsx's
+// normalizeFill() reads whichever field name is actually present instead of trusting the shape.
+export type RawFill = Record<string, unknown>;
 
 export interface AgentChart {
   bars: ChartBar[];
-  fills: ChartFill[];
+  fills: RawFill[];
 }
 
 export interface AgentDetail {

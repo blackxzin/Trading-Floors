@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PcPanel, lastDecisionText, totalFees } from "../../src/panels/PcPanel";
+import { PcPanel, lastDecisionText, normalizeFill, totalFees } from "../../src/panels/PcPanel";
 import { api } from "../../src/api/client";
-import type { AgentChart, AgentDetail } from "../../src/api/types";
+import type { AgentDetail } from "../../src/api/types";
 
 vi.mock("../../src/api/client", () => ({
   api: { agent: vi.fn(), agentChart: vi.fn() },
@@ -37,13 +37,39 @@ function detail(overrides: Partial<AgentDetail> = {}): AgentDetail {
   };
 }
 
+describe("normalizeFill", () => {
+  it("reads the contract's intended shape ({fillId, price, fee})", () => {
+    expect(normalizeFill({ fillId: "f1", price: "42000.00", volume: "0.01", fee: "0.42", time: "t" }, 0)).toEqual({
+      id: "f1",
+      price: "42000.00",
+      fee: "0.42",
+      volume: "0.01",
+    });
+  });
+
+  it("reads what the running backend actually sends for /chart fills: full Order objects (QA, Phase 1)", () => {
+    const order1 = { orderId: "ord_1", avgFillPrice: "42442.58682", volume: "0.002", fees: "0.01" };
+    const order2 = { orderId: "ord_2", avgFillPrice: "42500.00", volume: "0.002", fees: "0.01" };
+    const n1 = normalizeFill(order1, 0);
+    const n2 = normalizeFill(order2, 1);
+    expect(n1).toEqual({ id: "ord_1", price: "42442.58682", fee: "0.01", volume: "0.002" });
+    expect(n2).toEqual({ id: "ord_2", price: "42500.00", fee: "0.01", volume: "0.002" });
+    expect(n1.id).not.toBe(n2.id); // the bug: both used to key on the never-present `fillId` and collide
+  });
+
+  it("falls back to a positional id when neither fillId nor orderId is present", () => {
+    expect(normalizeFill({}, 3).id).toBe("fill_3");
+  });
+});
+
 describe("totalFees", () => {
-  it("sums the fee of every fill", () => {
-    const fills: AgentChart["fills"] = [
-      { fillId: "f1", price: "1", volume: "1", fee: "0.01", time: "t" },
-      { fillId: "f2", price: "1", volume: "1", fee: "0.02", time: "t" },
-    ];
+  it("sums the fee of every normalized fill", () => {
+    const fills = [normalizeFill({ fillId: "f1", fee: "0.01" }, 0), normalizeFill({ fillId: "f2", fee: "0.02" }, 1)];
     expect(totalFees(fills)).toBeCloseTo(0.03);
+  });
+  it("sums real backend Order-shaped fills correctly (the QA bug: used to total 0.00)", () => {
+    const fills = [normalizeFill({ orderId: "ord_1", fees: "0.01" }, 0), normalizeFill({ orderId: "ord_2", fees: "0.01" }, 1)];
+    expect(totalFees(fills)).toBeCloseTo(0.02);
   });
   it("is 0 for no fills", () => {
     expect(totalFees([])).toBe(0);

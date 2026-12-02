@@ -90,3 +90,12 @@ canvas { display: block; }
   margin-top: 4px;
 }
 .agent-list-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.panel-note-preview {
+  background: rgba(0,0,0,.3);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.panel-note-preview pre { white-space: pre-wrap; word-break: break-word; margin: 4px 0 0; font-family: inherit; }
