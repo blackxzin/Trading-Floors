@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Text } from "@react-three/drei";
+import { Billboard, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Agent, Desk, Floor as FloorId } from "../api/types";
@@ -42,6 +42,7 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
   const leftLeg = useRef<THREE.Group>(null);
   const rightLeg = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
+  const callBadge = useRef<THREE.Group>(null);
   const seed = hash(agent.agentId);
   const market = MARKET_STYLE[agent.specialty];
   const state = STATE_STYLE[agent.state];
@@ -58,6 +59,11 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
     const working = agent.activity === "WORKING";
     const talking = agent.activity === "TALKING";
     const stride = walking ? Math.sin(t * 9 + (seed % 13)) * 0.55 : 0;
+    if (callBadge.current) {
+      const pulse = 1 + Math.sin(t * 5 + (seed % 7)) * 0.09;
+      callBadge.current.scale.setScalar(pulse);
+      callBadge.current.rotation.z = Math.sin(t * 2.5 + (seed % 5)) * 0.06;
+    }
 
     if (leftLeg.current) leftLeg.current.rotation.x = sitting ? 1.05 : stride;
     if (rightLeg.current) rightLeg.current.rotation.x = sitting ? 1.05 : -stride;
@@ -72,7 +78,9 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
       // separate dimension from the backend's AgentState/Activity (store.calls), not a pose the
       // existing state/activity switch already covers.
       if (onCall) {
-        rightArm.current.rotation.x = -2.35;
+        // With the avatar facing -Z, positive X rotation lifts the arm toward the face;
+        // negative X swings it behind the head.
+        rightArm.current.rotation.x = 2.35;
         rightArm.current.rotation.z = 0.3;
       } else {
         rightArm.current.rotation.x = paused ? -0.25 : cautious ? 0.25 : working ? 0.9 : talking ? -Math.sin(t * 5) * 0.65 : walking ? stride * 0.8 : 0.05;
@@ -138,6 +146,38 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
           <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.55} />
         </mesh>
       </group>
+      {onCall && (
+        <Billboard position={[0.39, 1.02, -0.02]}>
+          <group ref={callBadge}>
+            {/* Speech badge with a pulsing ring: visible from the front and overhead without
+                depending on a font glyph. It is driven only by an active backend call. */}
+            <mesh position={[0, 0, -0.025]}>
+              <sphereGeometry args={[0.115, 10, 8]} />
+              <meshBasicMaterial color="#082c3a" />
+            </mesh>
+            <mesh position={[0, 0, 0.14]}>
+              <torusGeometry args={[0.105, 0.016, 5, 12]} />
+              <meshBasicMaterial color="#8fe3ff" />
+            </mesh>
+            <mesh position={[-0.045, 0.005, 0.125]}>
+              <sphereGeometry args={[0.012, 6, 5]} />
+              <meshBasicMaterial color="#d7f8ff" />
+            </mesh>
+            <mesh position={[0, 0.005, 0.125]}>
+              <sphereGeometry args={[0.012, 6, 5]} />
+              <meshBasicMaterial color="#d7f8ff" />
+            </mesh>
+            <mesh position={[0.045, 0.005, 0.125]}>
+              <sphereGeometry args={[0.012, 6, 5]} />
+              <meshBasicMaterial color="#d7f8ff" />
+            </mesh>
+            <mesh position={[-0.045, -0.075, 0.14]} rotation={[0, 0, 0.55]}>
+              <coneGeometry args={[0.032, 0.07, 3]} />
+              <meshBasicMaterial color="#8fe3ff" />
+            </mesh>
+          </group>
+        </Billboard>
+      )}
       {agent.specialty === "CRYPTO" && <mesh position={[0, 0.79, 0]} rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[0.075, 0.018, 4, 6]} /><meshStandardMaterial color={detail} metalness={0.6} roughness={0.25} /></mesh>}
       {agent.specialty === "GOLD" && <mesh position={[0, 0.15, -0.28]}><octahedronGeometry args={[0.09, 0]} /><meshStandardMaterial color={detail} metalness={0.72} roughness={0.3} /></mesh>}
       {agent.specialty === "FOREX" && <mesh position={[0.2, 0.05, -0.16]} rotation={[0, 0, -0.25]}><torusGeometry args={[0.09, 0.027, 4, 7]} /><meshStandardMaterial color={detail} metalness={0.42} roughness={0.4} /></mesh>}
@@ -175,6 +215,23 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
           <meshStandardMaterial color="#8798a1" metalness={0.3} roughness={0.46} />
         </mesh>
       </group>
+      {onCall && (
+        <group position={[0.2, 0.5, -0.34]} rotation={[0.08, 0, 0.28]}>
+          {/* Small receiver sits between the raised hand and the robot's face. */}
+          <mesh>
+            <torusGeometry args={[0.055, 0.014, 5, 10, Math.PI]} />
+            <meshStandardMaterial color="#243b49" metalness={0.48} roughness={0.35} />
+          </mesh>
+          <mesh position={[-0.052, 0, 0]} rotation={[0, 0, -0.25]}>
+            <capsuleGeometry args={[0.018, 0.035, 3, 5]} />
+            <meshStandardMaterial color="#8fe3ff" metalness={0.38} roughness={0.3} />
+          </mesh>
+          <mesh position={[0.052, 0, 0]} rotation={[0, 0, 0.25]}>
+            <capsuleGeometry args={[0.018, 0.035, 3, 5]} />
+            <meshStandardMaterial color="#8fe3ff" metalness={0.38} roughness={0.3} />
+          </mesh>
+        </group>
+      )}
       <mesh position={[0, -0.31, 0]}>
         <boxGeometry args={[0.34, 0.13, 0.24]} />
         <meshStandardMaterial color={pants} />
