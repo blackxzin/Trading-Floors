@@ -14,8 +14,12 @@ export const ELEVATOR_LOCAL: [number, number, number] = [-4.3, 0, -2.8];
 export const TV_LOCAL: [number, number, number] = [3.8, 0, -2.8];
 export const BOARD_LOCAL: [number, number, number] = [4.3, 0, -3.6];
 export const SOFA_LOCAL: [number, number, number] = [2.6, 0, -2.2];
-export const ROOFTOP_SOFA_LOCAL: [number, number, number] = [2.35, 0, 2.2];
+// Facing the rooftop TV (ROOFTOP_TV_FRONT_LOCAL/the wall TV in Rooftop.tsx are both at x=3.25,
+// more negative z = closer to the screen): the sofa sits further from the TV than the standing
+// spot, both looking the same way (AgentAvatar's heading always faces -Z).
+export const ROOFTOP_SOFA_LOCAL: [number, number, number] = [3.25, 0, -0.9];
 export const ROOFTOP_TV_FRONT_LOCAL: [number, number, number] = [3.25, 0, -1.95];
+export const ROOFTOP_LOUNGE_PHONE_LOCAL: [number, number, number] = [-3.3, 0, 2.6];
 const BOARD_FRONT_LOCAL: [number, number, number] = [3.6, 0, -2.55];
 
 export function floorY(floor: FloorId): number {

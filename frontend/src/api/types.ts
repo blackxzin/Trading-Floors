@@ -54,8 +54,27 @@ export interface News {
 }
 
 export interface Ref {
-  kind: "NEWS" | "CHART" | "ORDER" | "HYPOTHESIS" | "BACKTEST" | "NOTE";
+  kind: "NEWS" | "CHART" | "ORDER" | "HYPOTHESIS" | "BACKTEST" | "NOTE" | "CALL";
   id: string;
+}
+
+export type PhoneKind = "DESK" | "LOUNGE";
+
+// CONTRATO-EVENTOS.md v1.1: a call is a social action (no orders open from it directly); summary
+// and lines are untrusted free text from agents, rendered text-only (Cyber, phase: calls).
+// `startedAt` matches the REST GET /calls/{id} and snapshot.calls[] field name; the CALL_STARTED
+// WS event instead names it `at` (see store/reducer.ts's CALL_STARTED case).
+export interface Call {
+  callId: string;
+  fromAgentId: string;
+  toAgentIds: string[];
+  topic: Ref;
+  fromPhone: PhoneKind;
+  startedAt: string;
+  endedAt?: string | null;
+  summary?: string;
+  lines: { agentId: string; text: string }[];
+  outcomeRefs: Ref[];
 }
 
 export interface Message {
@@ -185,6 +204,7 @@ export interface Snapshot {
   hypotheses: Hypothesis[];
   news: News[];
   messages: Message[];
+  calls: Call[];
 }
 
 export interface ChartBar {

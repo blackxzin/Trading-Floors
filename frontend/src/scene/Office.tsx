@@ -21,12 +21,14 @@ export function Office({
   onOpenPc,
   onOpenTv,
   onOpenBoard,
+  onOpenCall,
   floorIndex,
   onSelectFloor,
 }: {
   onOpenPc: (agentId: string) => void;
   onOpenTv: () => void;
   onOpenBoard: () => void;
+  onOpenCall?: (callId?: string) => void;
   floorIndex: number;
   onSelectFloor: (index: number) => void;
 }) {
@@ -68,7 +70,7 @@ export function Office({
           <Dashboard y={i * FLOOR_HEIGHT} agents={agentsByFloor[floor.id] || []} />
         </group>
       ))}
-      <Rooftop y={ROOFTOP_Y} onOpenTv={onOpenTv} />
+      <Rooftop y={ROOFTOP_Y} onOpenTv={onOpenTv} onOpenCall={onOpenCall} />
       {agentList.map((agent) => (
         <AgentAvatar key={agent.agentId} agent={agent} desksByFloor={desksByFloor} onClick={onOpenPc} />
       ))}

@@ -3,14 +3,25 @@ import { useFrame } from "@react-three/fiber";
 import { Text } from "@react-three/drei";
 import type * as THREE from "three";
 import { useOfficeStore } from "../store/officeStore";
+import { ROOFTOP_LOUNGE_PHONE_LOCAL } from "./layout";
 
 // Rooftop terrace (Boss's art direction): pool, string lights, potted trees, a white sofa and sun
 // loungers, a wall TV, glass railing. layout.ts's agentTargetPosition now sends every agent's
 // RESTING/WATCHING_TV here (ROOFTOP_SOFA_LOCAL/ROOFTOP_TV_FRONT_LOCAL), regardless of which floor
 // they work on, so this sofa/TV are the only ones in the whole office.
-export function Rooftop({ y, onOpenTv }: { y: number; onOpenTv: () => void }) {
+export function Rooftop({
+  y,
+  onOpenTv,
+  onOpenCall,
+}: {
+  y: number;
+  onOpenTv: () => void;
+  onOpenCall?: (callId?: string) => void;
+}) {
   const water = useRef<THREE.Mesh>(null);
   const headline = useOfficeStore((s) => s.news[0]?.headline);
+  const calls = useOfficeStore((s) => s.calls);
+  const activeLoungeCallId = Object.values(calls).find((c) => c.fromPhone === "LOUNGE" && c.endedAt == null)?.callId;
 
   useFrame((frame) => {
     if (!water.current) return;
@@ -34,12 +45,16 @@ export function Rooftop({ y, onOpenTv }: { y: number; onOpenTv: () => void }) {
       </mesh>
       <pointLight position={[0, 2.6, 0]} color="#ffe2b0" intensity={1.1} distance={12} decay={2} />
 
-      {/* pool, gently shimmering */}
-      <mesh position={[-0.6, 0.02, 0]}>
+      {/* pool, gently shimmering, with a light tile edge */}
+      <mesh position={[-0.6, 0.015, 0]}>
+        <boxGeometry args={[3.5, 0.08, 2.4]} />
+        <meshStandardMaterial color="#d8d2c0" roughness={0.8} />
+      </mesh>
+      <mesh position={[-0.6, 0.06, 0]}>
         <boxGeometry args={[3.2, 0.3, 2.1]} />
         <meshStandardMaterial color="#1c3b4a" roughness={0.6} />
       </mesh>
-      <mesh ref={water} position={[-0.6, 0.18, 0]}>
+      <mesh ref={water} position={[-0.6, 0.22, 0]}>
         <boxGeometry args={[3.0, 0.02, 1.9]} />
         <meshStandardMaterial color="#5fd0e8" emissive="#5fd0e8" emissiveIntensity={0.2} transparent opacity={0.75} />
       </mesh>
@@ -61,10 +76,17 @@ export function Rooftop({ y, onOpenTv }: { y: number; onOpenTv: () => void }) {
         </group>
       ))}
 
-      {/* white sofa (ROOFTOP_SOFA_LOCAL in layout.ts) */}
-      <group position={[2.35, 0, 2.2]} rotation={[0, Math.PI, 0]}>
+      {/* White sofa (ROOFTOP_SOFA_LOCAL in layout.ts), facing the TV: backrest on the far side
+          from the screen, matching AgentAvatar's fixed -Z heading (so a seated agent looks at the
+          TV, not off to the side). */}
+      <group position={[3.25, 0, -0.9]}>
         <mesh position={[0, 0.18, 0]}><boxGeometry args={[1.16, 0.38, 0.54]} /><meshStandardMaterial color="#eef0ee" roughness={0.9} /></mesh>
         <mesh position={[0, 0.43, 0.19]}><boxGeometry args={[1.16, 0.52, 0.15]} /><meshStandardMaterial color="#e2e5e2" roughness={0.9} /></mesh>
+      </group>
+      {/* Second seat beside it, same orientation. */}
+      <group position={[2.0, 0, -0.9]}>
+        <mesh position={[0, 0.18, 0]}><boxGeometry args={[0.6, 0.38, 0.54]} /><meshStandardMaterial color="#eef0ee" roughness={0.9} /></mesh>
+        <mesh position={[0, 0.43, 0.19]}><boxGeometry args={[0.6, 0.52, 0.15]} /><meshStandardMaterial color="#e2e5e2" roughness={0.9} /></mesh>
       </group>
 
       {/* sun loungers */}
@@ -90,6 +112,32 @@ export function Rooftop({ y, onOpenTv }: { y: number; onOpenTv: () => void }) {
         </Text>
         <Text position={[0, -0.3, 0.06]} fontSize={0.09} anchorX="center" anchorY="middle" color="#e8f5ff">
           ROOFTOP LOUNGE
+        </Text>
+      </group>
+
+      {/* Lounge phone booth: agents on a social call started/received from the terrace walk here
+          (layout.ts's ROOFTOP_LOUNGE_PHONE_LOCAL). Click opens the call panel. */}
+      <group
+        position={ROOFTOP_LOUNGE_PHONE_LOCAL}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenCall?.(activeLoungeCallId);
+        }}
+      >
+        <mesh position={[0, 1.1, 0]} castShadow>
+          <boxGeometry args={[0.6, 2.2, 0.6]} />
+          <meshPhysicalMaterial color="#bcd6e0" transparent opacity={0.25} roughness={0.1} metalness={0.05} />
+        </mesh>
+        <mesh position={[0, 1.05, -0.22]}>
+          <boxGeometry args={[0.32, 0.5, 0.08]} />
+          <meshStandardMaterial color="#1c2024" metalness={0.5} roughness={0.4} />
+        </mesh>
+        <mesh position={[0, 1.05, -0.17]} rotation={[0, 0, Math.PI / 2]}>
+          <capsuleGeometry args={[0.035, 0.26, 3, 5]} />
+          <meshStandardMaterial color="#2a2f35" metalness={0.5} roughness={0.35} />
+        </mesh>
+        <Text position={[0, 2.3, 0]} fontSize={0.1} anchorX="center" anchorY="middle" color="#dff0ff">
+          lounge phone
         </Text>
       </group>
 

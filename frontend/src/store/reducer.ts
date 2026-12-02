@@ -3,6 +3,7 @@ import type {
   Agent,
   Budget,
   BrokerStatus,
+  Call,
   Desk,
   Hypothesis,
   Message,
@@ -26,6 +27,7 @@ export interface OfficeData {
   hypotheses: Record<string, Hypothesis>;
   news: News[];
   messages: Message[];
+  calls: Record<string, Call>;
 }
 
 export const MAX_FEED = 50; // matches the snapshot's own "últimas 50" for news/messages (section 5)
@@ -44,6 +46,7 @@ export function emptyOfficeData(): OfficeData {
     hypotheses: {},
     news: [],
     messages: [],
+    calls: {},
   };
 }
 
@@ -61,7 +64,12 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     hypotheses: byId(snap.hypotheses, (h) => h.hypothesisId),
     news: snap.news.slice(0, MAX_FEED),
     messages: snap.messages.slice(0, MAX_FEED),
+    calls: byId(snap.calls, (c) => c.callId),
   };
+}
+
+function safeArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
 }
 
 function byId<T>(items: T[], key: (item: T) => string): Record<string, T> {
@@ -128,6 +136,54 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
     }
     case "GLOBAL_PAUSE_CHANGED":
       return { ...state, globalPause: { paused: data.paused as boolean, reason: data.reason as string | undefined } };
+    case "CALL_STARTED": {
+      const callId = data.callId as string | undefined;
+      if (!callId) return state;
+      const call: Call = {
+        callId,
+        fromAgentId: (data.fromAgentId as string) ?? "",
+        toAgentIds: safeArray<string>(data.toAgentIds),
+        topic: (data.topic as Call["topic"]) ?? { kind: "NOTE", id: "" },
+        fromPhone: (data.fromPhone as Call["fromPhone"]) ?? "DESK",
+        startedAt: (data.at as string) ?? new Date().toISOString(),
+        endedAt: null,
+        lines: [],
+        outcomeRefs: [],
+      };
+      return { ...state, calls: { ...state.calls, [callId]: call } };
+    }
+    case "CALL_ENDED": {
+      const callId = data.callId as string | undefined;
+      if (!callId) return state;
+      const existing = state.calls[callId];
+      const endedAt = (data.at as string) ?? new Date().toISOString();
+      // Cyber: CALL_ENDED can arrive without a prior CALL_STARTED in view (resync/lost event) —
+      // keep a fallback record instead of silently dropping the summary.
+      const base: Call = existing ?? {
+        callId,
+        fromAgentId: (data.fromAgentId as string) ?? "",
+        toAgentIds: safeArray<string>(data.toAgentIds),
+        topic: (data.topic as Call["topic"]) ?? { kind: "NOTE", id: "" },
+        fromPhone: (data.fromPhone as Call["fromPhone"]) ?? "DESK",
+        startedAt: (data.startedAt as string) ?? endedAt,
+        endedAt: null,
+        lines: [],
+        outcomeRefs: [],
+      };
+      return {
+        ...state,
+        calls: {
+          ...state.calls,
+          [callId]: {
+            ...base,
+            endedAt,
+            summary: data.summary as string | undefined,
+            lines: safeArray(data.lines),
+            outcomeRefs: safeArray(data.outcomeRefs),
+          },
+        },
+      };
+    }
     default:
       return state; // RESYNC_REQUIRED is handled in ws.ts before reaching here
   }

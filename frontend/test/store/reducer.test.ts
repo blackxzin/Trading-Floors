@@ -44,6 +44,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     hypotheses: [],
     news: [],
     messages: [],
+    calls: [],
     ...overrides,
   };
 }
@@ -109,6 +110,44 @@ describe("reduceEvent", () => {
     });
     expect(Object.keys(state.hypotheses)).toEqual(["hyp_1"]);
     expect(state.hypotheses["hyp_1"].status).toBe("VALIDATED");
+  });
+
+  it("CALL_STARTED adds an active call, CALL_ENDED patches it with the summary (not a new entry)", () => {
+    let state = applySnapshot(snapshot());
+    state = reduceEvent(state, {
+      type: "CALL_STARTED",
+      data: {
+        callId: "call_1",
+        fromAgentId: "agt_crypto",
+        toAgentIds: ["agt_gold"],
+        topic: { kind: "NEWS", id: "n1" },
+        fromPhone: "LOUNGE",
+        at: "t1",
+      },
+    });
+    expect(Object.keys(state.calls)).toEqual(["call_1"]);
+    expect(state.calls["call_1"].endedAt).toBeNull();
+    expect(state.calls["call_1"].startedAt).toBe("t1");
+
+    state = reduceEvent(state, {
+      type: "CALL_ENDED",
+      data: { callId: "call_1", at: "t2", summary: "discussed the headline", lines: [{ agentId: "agt_crypto", text: "hi" }], outcomeRefs: [] },
+    });
+    expect(Object.keys(state.calls)).toEqual(["call_1"]);
+    expect(state.calls["call_1"].endedAt).toBe("t2");
+    expect(state.calls["call_1"].summary).toBe("discussed the headline");
+    expect(state.calls["call_1"].fromAgentId).toBe("agt_crypto"); // original fields kept, not replaced
+  });
+
+  it("CALL_ENDED without a prior CALL_STARTED keeps a fallback record instead of dropping it", () => {
+    const state = applySnapshot(snapshot());
+    const result = reduceEvent(state, {
+      type: "CALL_ENDED",
+      data: { callId: "call_missed", at: "t", summary: "recap only" },
+    });
+    expect(result.calls["call_missed"].endedAt).toBe("t");
+    expect(result.calls["call_missed"].summary).toBe("recap only");
+    expect(result.calls["call_missed"].toAgentIds).toEqual([]);
   });
 
   it("NEWS_RECEIVED prepends and caps at MAX_FEED (50)", () => {

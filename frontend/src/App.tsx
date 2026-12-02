@@ -11,7 +11,16 @@ import { BoardPanel } from "./panels/BoardPanel";
 import { AgentListPanel } from "./panels/AgentListPanel";
 import { useOfficeStore } from "./store/officeStore";
 
-type Panel = { kind: "pc"; agentId: string } | { kind: "tv" } | { kind: "board" } | { kind: "agents" } | null;
+// "call" is wired here (state + the onOpenCall trigger from the rooftop lounge phone) but has no
+// render case yet — Deve front end 2 owns CallPanel/CallsPanel (Boss's rooftop-phone task) and
+// adds the `panel?.kind === "call"` render line alongside it.
+type Panel =
+  | { kind: "pc"; agentId: string }
+  | { kind: "tv" }
+  | { kind: "board" }
+  | { kind: "agents" }
+  | { kind: "call"; callId?: string }
+  | null;
 
 // Wires the 3D office to GET /snapshot + the WS events (store/officeStore.ts) and renders the
 // accessible HTML panels and replay controls alongside the Canvas, so they work even while the
@@ -43,6 +52,7 @@ export default function App() {
             onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })}
             onOpenTv={() => setPanel({ kind: "tv" })}
             onOpenBoard={() => setPanel({ kind: "board" })}
+            onOpenCall={(callId) => setPanel({ kind: "call", callId })}
             floorIndex={floorIndex}
             onSelectFloor={(index) => { setFloorIndex(index); setMode("orbit"); }}
           />
