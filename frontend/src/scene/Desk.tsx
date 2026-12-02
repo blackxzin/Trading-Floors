@@ -19,10 +19,12 @@ export function Desk({
   position,
   agent,
   onClick,
+  onOpenCall,
 }: {
   position: [number, number, number];
   agent?: Agent;
   onClick?: () => void;
+  onOpenCall?: () => void;
 }) {
   const pnl = agent ? Number(agent.sessionPnl) : 0;
   const pnlColor = pnl > 0 ? "#43a047" : pnl < 0 ? "#e53935" : "#ccc";
@@ -72,6 +74,20 @@ export function Desk({
         <planeGeometry args={[0.68, 0.38]} />
         <meshStandardMaterial color="#101d24" emissive={agent ? (pnl >= 0 ? "#12583f" : "#651e29") : "#183b66"} emissiveIntensity={0.9} roughness={0.38} />
       </mesh>
+      {/* Desk phone (Boss's rooftop/phone task): a call rooted here is answered in place, no walk
+          needed. Click opens that agent's active call, if any (wired by Floor.tsx/the caller). */}
+      <group
+        position={[-0.55, 0.42, 0.25]}
+        onClick={(e) => {
+          if (!agent) return;
+          e.stopPropagation();
+          onOpenCall?.();
+        }}
+      >
+        <mesh castShadow><boxGeometry args={[0.12, 0.03, 0.09]} /><meshStandardMaterial color="#20262c" metalness={0.3} roughness={0.5} /></mesh>
+        <mesh position={[0, 0.03, 0]} rotation={[0, 0, Math.PI / 2]}><capsuleGeometry args={[0.012, 0.09, 3, 5]} /><meshStandardMaterial color="#2a3238" metalness={0.3} roughness={0.45} /></mesh>
+      </group>
+
       <group position={[0, 0.45, 0.03]} rotation={[-Math.PI / 2, 0, 0]}>
         <mesh><boxGeometry args={[0.42, 0.12, 0.025]} /><meshStandardMaterial color="#252a30" /></mesh>
         {[-0.14, -0.07, 0, 0.07, 0.14].map((x) => <mesh key={x} position={[x, 0, -0.016]}><boxGeometry args={[0.035, 0.075, 0.006]} /><meshStandardMaterial color="#9daab4" /></mesh>)}
