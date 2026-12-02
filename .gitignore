@@ -7,3 +7,8 @@ build/
 .gradle/
 .idea/
 vault/.obsidian/workspace*.json
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
