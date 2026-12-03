@@ -97,6 +97,12 @@ describe("PcPanel", () => {
     expect(screen.getByRole("list", { name: "promotion criteria checklist" })).toHaveTextContent("pending · trades: 0 / 3");
   });
 
+  it("shows an explicit placeholder when backend has no max-loss value yet", async () => {
+    vi.mocked(api.agent).mockResolvedValue(detail({ budget: { ...detail().budget, maxLoss: null } }));
+    render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
+    expect(await screen.findByText(/max loss –/)).toBeInTheDocument();
+  });
+
   it("opens an agent's vault note from the PC panel", async () => {
     const onOpenNote = vi.fn();
     vi.mocked(api.agent).mockResolvedValue(detail());

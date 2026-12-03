@@ -102,7 +102,7 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
           <section>
             <b>budget</b>
             <p>
-              limit {detail.budget.limit} · balance {detail.budget.balance} · max loss {detail.budget.maxLoss}
+              limit {detail.budget.limit} · balance {detail.budget.balance} · max loss {detail.budget.maxLoss ?? "–"}
             </p>
           </section>
           <section>
