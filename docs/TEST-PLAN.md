@@ -110,6 +110,44 @@ Não usar conta real nem tentar ordem para verificar a recusa: simular `REAL`/`C
 pausado. M311 com ponte falsa e M316 somente leitura precisam passar antes de M317. No soak demo, pausa imediata diante de conta não demo,
 estado incerto, ordem duplicada, reconciliação divergente, exposição acima do teto ou ausência de cotação válida.
 
+### Resultado do gate M301–M316 @ a259126/7943fa7 (2026-12-02)
+
+- **Defeito crítico encontrado e confirmado:** `scripts/run-overnight.sh` sem `TF_GO` (modo ponte falsa, o único
+  usado antes do GO) fica preso em loop de restart. Causa: `Mt5BridgeBrokerAdapter` recusa `accountMode=FAKE` a
+  menos que `trading.bridge.allow-fake=true`; nada no script, no `.env` ou no `application.properties` liga essa
+  flag. Confirmado isolando a variável `TRADING_BRIDGE_ALLOW_FAKE=true`: com ela a pilha sobe estável (`LIVE`,
+  `demo DEMO`, `accepting True`, `equity 1500.0`), sem ela entra no loop visto nos logs
+  (`backend exited, restarting` / `bridge exited, restarting` a cada ~15s). **Dev beck end** precisa religar essa
+  flag no script ou no perfil de teste antes de qualquer novo gate; sem isso M301–M315 não podem rodar pelo
+  caminho documentado em `NOITE.md`.
+- M301 — com a flag acima: portas só em loopback (`8792`/`8795`/`5175`), `health` OK, snapshot preso em
+  "sem saldo da corretora"/`accepting False` até a 1ª reconciliação, depois `LIVE`/`demo DEMO`/`accepting True`;
+  parada limpa, `openOrders` vazio, portas liberadas. PASS (com o defeito acima registrado).
+- M302/M303/M305/M306/M310 — cobertos e verdes em `integrations/mt5-bridge/test_bridge.py`
+  (10/10: `python3 -m unittest test_bridge`). PASS.
+- M304/M313/M314/M315 — cobertos e verdes no backend (`EngineTest`/`LiveEngineTest`, 55/55 via `./gradlew test`):
+  tetos concorrentes, piso fora da allowlist, bônus de promoção único e dentro do teto global, pausa aos US$ 60
+  de perda diária com fechamento redutor. PASS.
+- M307 — kill switch testado ao vivo pela API (`POST /api/v1/trading/pause|resume`) e pelo CLI
+  (`scripts/kill-switch.sh`); pausa e retomada confirmadas no snapshot nas duas vias. PASS.
+- M308 — `mode LIVE` usa `simTime` de relógio de parede (bate com o horário real), distinto do `REPLAY`
+  determinístico já validado na Fase 2. PASS.
+- M309/M311 — soak curto (~2 min) estável, zero reinícios após a correção acima, zero posições/ordens
+  divergentes, pausa/retomada não corrompeu estado. Soak noturno completo (horas) **não foi executado** aqui;
+  recomenda-se antes do GO real.
+- M312 — conexão, modo `DEMO`, reconciliação e kill switch confirmados nesta rodada; não houve abertura/fechamento
+  de ordem mínima real neste smoke (nenhum sinal de momentum disparou nos ~2 min observados). Considerar
+  complementar quando houver tempo para uma rodada completa.
+- M316 — leitura direta do `state.json` real (sem ponte, sem comando): duas atualizações monotônicas
+  (`generated_at_utc` 02:25:43Z → 02:25:55Z), `trade_mode=DEMO`, `margin_mode=HEDGING`, `USD`, `balance=equity=1500.0`,
+  `0` posições, `status=READY`/`connected=true`. Símbolos mapeados presentes, incluindo o índice: `US500` (além de
+  `BTCUSD`, `XAUUSD`, `EURUSD`). PASS.
+
+**Veredito:** M301–M308, M310, M313–M316 PASS. M309/M311 PASS parcial (sem soak de hora longa). M312 PASS parcial
+(sem ordem mínima real no smoke). Gate **não pode ser considerado verde para o GO real** enquanto o defeito do
+`trading.bridge.allow-fake` não for corrigido no script/perfil padrão — sem a correção, ninguém mais consegue
+reproduzir este gate pelo caminho documentado.
+
 ## Segurança obrigatória em cada fase aplicável
 
 Os `DEVE` de [SECURITY.md](SECURITY.md) bloqueiam a fase indicada naquele documento. Cobertura mínima:
