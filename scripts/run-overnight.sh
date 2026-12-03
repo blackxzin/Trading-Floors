@@ -22,6 +22,34 @@ go="${TF_GO:-}" # taken from the command line only: .env can never switch the re
 # Value of one .env key (an already exported variable wins). Nothing else from .env reaches any process.
 envval() { [[ -n "${!1:-}" ]] && { printf %s "${!1}"; return; }; (set +u; . "$root/.env" >/dev/null; printf %s "${!1}"); }
 
+[[ -z "$go" || "$go" == yes ]] || { echo "TF_GO must be unset (fake bridge) or exactly 'yes'" >&2; exit 2; }
+# The backend accepts a FAKE bridge only in a fake run. With TF_GO it is forced off, whatever the environment says.
+allow_fake=true
+[[ "$go" == yes ]] && allow_fake=false
+
+bridge_token="$(envval BRIDGE_TOKEN)"
+if [[ $mode == live && -z "$bridge_token" ]]; then
+  [[ "$go" == yes ]] && { echo "BRIDGE_TOKEN missing in .env (same value as the bridge .env)" >&2; exit 1; }
+  bridge_token="fake-$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" # throwaway, shared by this fake run only
+fi
+
+backend_env() {
+  local key value
+  for key in POSTGRES_PASSWORD POSTGRES_PORT DB_URL DB_USER DB_PASSWORD TRADING_LIVE_FLOORS \
+      ALLOWED_ORIGINS FIXTURES_DIR VAULT_DIR; do
+    value="$(envval "$key")"
+    [[ -n "$value" ]] && export "$key=$value"
+  done
+  export TRADING_MODE="$mode" SERVER_PORT="$backend_port" BRIDGE_TOKEN="$bridge_token"
+  export TRADING_BRIDGE_ALLOW_FAKE="$allow_fake"
+}
+
+# for scripts/test-run-overnight.sh: show the decision and start nothing
+if [[ "${1:-}" == --check ]]; then
+  (backend_env; echo "mode=$TRADING_MODE allow_fake=$TRADING_BRIDGE_ALLOW_FAKE")
+  exit 0
+fi
+
 say() { echo "$(date -Is) $*" | tee -a "$logs/supervisor.log"; }
 busy() { ss -ltn | grep -q "127.0.0.1\(\]\)\?:$1 "; }
 
@@ -38,16 +66,10 @@ start_bridge() {
   if [[ "$go" == yes ]]; then
     MT5_BRIDGE_FAKE=false MT5_FILES_DIR="${MT5_FILES_DIR:-${WINEPREFIX:-$HOME/.wine-tf}/drive_c/Program Files/MetaTrader 5 EXNESS/MQL5/Files}" exec python3 -u server.py
   fi
-  BRIDGE_TOKEN="$(envval BRIDGE_TOKEN)" MT5_BRIDGE_FAKE=true exec python3 -u server.py --fake
+  BRIDGE_TOKEN="$bridge_token" MT5_BRIDGE_FAKE=true exec python3 -u server.py --fake
 }
 start_backend() {
-  local key value
-  for key in POSTGRES_PASSWORD POSTGRES_PORT DB_URL DB_USER DB_PASSWORD BRIDGE_TOKEN TRADING_LIVE_FLOORS \
-      ALLOWED_ORIGINS FIXTURES_DIR VAULT_DIR; do
-    value="$(envval "$key")"
-    [[ -n "$value" ]] && export "$key=$value"
-  done
-  export TRADING_MODE="$mode" SERVER_PORT="$backend_port"
+  backend_env
   cd "$root/backend" && exec java -jar run/app.jar
 }
 start_front() { cd "$root/frontend" && exec npm run dev -- --host 127.0.0.1 --port "$front_port" --strictPort --bypass-lock; }
