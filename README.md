@@ -44,6 +44,19 @@ grava em subpastas `ses_…` (ignoradas pelo Git), para uma sessão nova não en
 (cd frontend && npm run build)  # ainda sem testes automatizados no frontend
 ```
 
+## Rodar a noite toda (modo ao vivo)
+
+```bash
+scripts/run-overnight.sh                  # modo ao vivo contra a ponte FALSA (padrão)
+TF_MODE=replay scripts/run-overnight.sh   # replay com o simulador, sem ponte
+scripts/kill-switch.sh pause "motivo"     # pausa global de novas ordens (resume desfaz)
+```
+
+Sobe postgres, ponte, backend e front, reinicia o que cair ou parar de responder; logs em `logs/`; Ctrl+C encerra.
+Unidade systemd opcional em `scripts/systemd/`. `TF_GO=yes` usa a ponte no Wine contra a conta **demo** e só deve ser
+usado depois da liberação do Boss (hoje: não liberado). O adaptador Java da ponte ainda é necessário para o modo ao
+vivo iniciar. Limites ao vivo em `trading.live.*` (`application.properties`).
+
 ## Pendente (fases 2 a 4)
 
 Orçamento por rodada (50 → 35 → 25), rebaixamento, feeds ao vivo, ponte MT5 Exness Demo e Binance Testnet.

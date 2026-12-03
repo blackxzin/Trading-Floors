@@ -1,0 +1,15 @@
+# Optional. cp scripts/systemd/trading-floors.service ~/.config/systemd/user/ && systemctl --user start trading-floors
+[Unit]
+Description=Trading Floors (postgres, bridge, backend, front end)
+
+[Service]
+# adjust to where the repository is
+WorkingDirectory=%h/OpenBot/Shared/trading-floors
+ExecStart=%h/OpenBot/Shared/trading-floors/scripts/run-overnight.sh
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=40
+
+[Install]
+WantedBy=default.target

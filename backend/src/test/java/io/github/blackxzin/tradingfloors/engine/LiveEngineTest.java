@@ -44,6 +44,7 @@ class LiveEngineTest extends EngineTestSupport {
         final MutableClock clock;
         AccountMode mode = AccountMode.DEMO;
         boolean down;
+        boolean inFlight;
         BigDecimal mid = new BigDecimal("90000");
         BigDecimal spread = new BigDecimal("2");
         BigDecimal equity = new BigDecimal("1000");
@@ -99,6 +100,9 @@ class LiveEngineTest extends EngineTestSupport {
         @Override
         public Optional<Fill> find(String clientOrderId) {
             up();
+            if (inFlight) {
+                throw new IllegalStateException("ledger says sending");
+            }
             return Optional.ofNullable(journal.get(clientOrderId));
         }
 
@@ -138,9 +142,11 @@ class LiveEngineTest extends EngineTestSupport {
     final MutableClock clock = new MutableClock();
     final FakeBroker broker = new FakeBroker(clock);
 
+    List<String> floors = List.of("LAB");
+
     Engine live() {
         return new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir), broker, clock,
-                new Model.Rules(), new LiveSettings(List.of("BTCUSD"), new BigDecimal("5"), new BigDecimal("60"),
+                new Model.Rules(), new LiveSettings(floors, List.of("BTCUSD"), new BigDecimal("5"), new BigDecimal("60"),
                 Duration.ofMinutes(1), Duration.ofMinutes(3), Duration.ofMinutes(2)));
     }
 
@@ -300,6 +306,27 @@ class LiveEngineTest extends EngineTestSupport {
     @Test
     void wideSpreadSendsNothing() {
         broker.spread = new BigDecimal("500");
+        Engine e = live();
+        rise(e);
+        assertTrue(broker.sent.isEmpty());
+    }
+
+    @Test
+    void anOrderStillInFlightNeverCountsAsNotExecuted() {
+        Engine e = live();
+        broker.behaviour = "timeout-lost";
+        broker.inFlight = true;
+        rise(e);
+        for (int i = 0; i < 6; i++) {
+            cycle(e, "10");
+        }
+        assertEquals(1, broker.sent.size());
+        assertFalse(statuses(e).contains("ORDER_REJECTED:REJECTED"));
+    }
+
+    @Test
+    void lowerFloorsDoNotTradeAtTheBrokerByDefault() {
+        floors = List.of("EXNESS_DEMO", "SENIOR");
         Engine e = live();
         rise(e);
         assertTrue(broker.sent.isEmpty());

@@ -1271,8 +1271,8 @@ public class Engine {
                 continue;
             }
             // the kill switch or a lost reconciliation may have arrived after the intent was recorded
-            boolean blocked = !o.closing && (world.globalPause || !brokerStatus().acceptingOrders()
-                    || world.orders.stream().anyMatch(x -> x.status.equals("UNKNOWN")));
+            boolean blocked = !brokerStatus().acceptingOrders() || (!o.closing && (world.globalPause
+                    || world.orders.stream().anyMatch(x -> x.status.equals("UNKNOWN"))));
             if (blocked) {
                 refuse(o.orderId, "GLOBAL_PAUSE", "Pausa ou estado incerto antes do envio: ordem não enviada.");
                 continue;
@@ -1291,7 +1291,8 @@ public class Engine {
             try {
                 confirm(send.orderId(), broker.submit(send.request(), send.spec()));
             } catch (BrokerAdapter.Rejected e) {
-                refuse(send.orderId(), "BROKER_REJECTED", "Recusada pela corretora: " + VaultService.clean(e.getMessage()));
+                // own text only: broker messages are not repeated in events or notes
+                refuse(send.orderId(), "BROKER_REJECTED", "Ordem recusada pela corretora.");
             } catch (RuntimeException e) {
                 unknown(send.orderId());
             }
@@ -1395,7 +1396,13 @@ public class Engine {
                 return;
             }
             for (Order o : unsettled()) {
-                Optional<BrokerAdapter.Fill> found = broker.find(o.clientOrderId);
+                Optional<BrokerAdapter.Fill> found;
+                try {
+                    found = broker.find(o.clientOrderId);
+                } catch (RuntimeException e) {
+                    unknown(o.orderId); // the broker cannot tell yet: never counted as not executed
+                    continue;
+                }
                 if (found.isPresent()) {
                     confirm(o.orderId, found.get());
                 } else if (Duration.between(o.updatedAt, Instant.now(clock)).compareTo(live.unknownGrace()) >= 0) {
@@ -1417,7 +1424,8 @@ public class Engine {
                     } else {
                         problems.add("posição " + p.symbol + " sumiu da corretora sem execução de fechamento");
                     }
-                } else if (b.volume().compareTo(p.volume) != 0 || !b.side().equals(p.side)) {
+                } else if (b.volume().compareTo(p.volume) != 0 || !b.side().equals(p.side)
+                        || !b.symbol().equals(p.symbol)) {
                     problems.add("posição " + p.symbol + " com volume ou lado diferente");
                 }
             }
@@ -1553,7 +1561,8 @@ public class Engine {
     private void signal(List<Fixtures.Bar> closed) {
         for (Fixtures.Bar bar : closed) {
             for (Agent a : world.agents) {
-                if (!bar.symbol().equals(a.symbol) || a.awaitingLabSeat || pending(a.agentId)) {
+                if (!bar.symbol().equals(a.symbol) || a.awaitingLabSeat || pending(a.agentId)
+                        || !live.floors().contains(a.floor)) {
                     continue;
                 }
                 if (!world.portfolios.get(a.agentId).positions.isEmpty()) {

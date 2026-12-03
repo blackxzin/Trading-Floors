@@ -17,3 +17,4 @@ vault/.obsidian/workspace*.json
 vault/**/ses_*
 vault/**/ses_*/
 backend/run/
+logs/

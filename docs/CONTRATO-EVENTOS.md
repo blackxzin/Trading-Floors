@@ -262,6 +262,21 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
   já era conhecida no `simTime` do contexto. Caminho, autor, `conhecido_em`, status e versão são do backend.
 - Estado: contrato definido; adaptador e ligação no motor **ainda não implementados**.
 
+## 10. Modo ao vivo (fase 3; testado só com corretora falsa)
+
+- Snapshot ganha `mode: "REPLAY" | "LIVE"` e `haltReason: string | null` (por que o backend travou a pausa global).
+  O front deve usar `mode` para o selo (a ponte caída continua sendo LIVE) e esconder os controles de replay:
+  `POST /replay/*` responde `400` no modo ao vivo.
+- `brokers[0]`: `connected` = ponte no ar; `accountMode`; `stateCertain` = reconciliado; `acceptingOrders`; `message`
+  diz o motivo do bloqueio.
+- Envio em duas fases: `ORDER_SENT` é a intenção gravada; depois vem `ORDER_EXECUTED`, `ORDER_REJECTED` ou
+  `ORDER_STATUS_CHANGED` com `status: "UNKNOWN"`. `Order` ganha `closing`, `stopLoss`, `positionId`.
+- Rejeições novas: `ORDER_PENDING`, `SPREAD`, `SYMBOL_BUSY`, `BROKER_REJECTED`, `NOT_EXECUTED`.
+- `PRICE_BAR` ao vivo usa `feed: "LIVE"`; não há notícias, hipóteses nem testes ao vivo (portanto não há promoção).
+- Só agentes dos andares em `trading.live.floors` (padrão `EXNESS_DEMO,SENIOR`) operam na corretora.
+- Pausa global travada pelo backend (conta real, posição desconhecida ou divergente, perda do dia) volta enquanto a
+  causa existir, mesmo após `/trading/resume`.
+
 ## 7. Segurança local (revisão do Cyber)
 
 Servidor escuta só em `127.0.0.1`. Valida o header `Host` (contra DNS rebinding) e **rejeita no servidor**
