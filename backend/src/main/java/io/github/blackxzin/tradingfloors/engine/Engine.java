@@ -873,8 +873,8 @@ public class Engine {
             BigDecimal net = a.sessionPnl.subtract(r.roundStartPnl);
             boolean failedLoss = net.negate().compareTo(b.limit.multiply(world.rules.lossPct)) >= 0;
             boolean approved = r.roundActivity && r.roundViolations == 0 && !failedLoss;
-            BigDecimal next = r.roundViolations > 0 || failedLoss ? world.rules.ladder.get(0)
-                    : approved ? rung(b.limit) : b.limit;
+            BigDecimal next = r.roundViolations > 0 || failedLoss ? world.rules.ladder.get(0).add(b.bonus)
+                    : approved ? rung(b.limit.subtract(b.bonus)).add(b.bonus) : b.limit;
             outcomes.add(new Outcome(a, b.limit, b.balance, net, p.fees, approved, failedLoss, b.limit, next));
         }
         String finished = emit("ROUND_FINISHED", null, round.roundId(), map("round", world.round, "results",
@@ -963,9 +963,20 @@ public class Engine {
             AgentRecord r = world.records.get(a.agentId);
             Budget b = world.budgets.get(a.agentId);
             BigDecimal next = b.nextLimit;
-            String code = r.roundViolations > 0 ? "RULE_VIOLATION"
+            String promotion = b.bonusFrom;
+            if (promotion != null) {
+                BigDecimal base = next == null ? b.limit : next;
+                BigDecimal raised = base.add(b.pendingBonus).min(world.rules.globalLimit);
+                b.bonus = b.bonus.add(raised.subtract(base));
+                next = raised;
+                b.pendingBonus = new BigDecimal("0.00");
+                b.bonusFrom = null;
+            }
+            String code = promotion != null ? "PROMOTION_BONUS"
+                    : r.roundViolations > 0 ? "RULE_VIOLATION"
                     : next != null && next.compareTo(b.limit) < 0 ? "ROUND_LOSS" : "ROUND_APPROVED";
-            String reason = code.equals("RULE_VIOLATION") ? "Violação de risco na rodada anterior (" + cause + ")."
+            String reason = code.equals("PROMOTION_BONUS") ? "Bônus da promoção " + promotion + "."
+                    : code.equals("RULE_VIOLATION") ? "Violação de risco na rodada anterior (" + cause + ")."
                     : code.equals("ROUND_LOSS") ? "Perda na rodada anterior (" + cause + ")."
                     : "Rodada anterior aprovada (" + cause + ").";
             r.roundViolations = 0;
@@ -1009,7 +1020,11 @@ public class Engine {
             a.floor = "LAB";
             a.deskId = seat.deskId;
         }
-        world.budgets.get(a.agentId).nextLimit = null;
+        Budget demoted = world.budgets.get(a.agentId);
+        demoted.nextLimit = null;
+        demoted.bonus = new BigDecimal("0.00");
+        demoted.pendingBonus = new BigDecimal("0.00");
+        demoted.bonusFrom = null;
         changeLimit(a, world.rules.ladder.get(0), "DEMOTION", "Rebaixamento: teto no degrau mínimo.", causeEventId);
         emit("AGENT_DEMOTED", a.agentId, demotionId, map("demotionId", demotionId, "fromFloor", fromFloor, "toFloor",
                 a.floor, "toDeskId", seat == null ? null : seat.deskId, "reason", reason));
@@ -1092,9 +1107,34 @@ public class Engine {
                 "toFloor", a.floor, "fromDeskId", fromDesk, "toDeskId", a.deskId));
         activity(a, "WORKING", null);
         diary(a, "Promovido para a Mesa simulada (" + promotionId + ").");
+        grantBonus(a, promotionId);
 
         fillLabSeat(a, fromDesk, promotionId);
         return true;
+    }
+
+    /**
+     * Raises the cap from the next round by the configured bonus, as far as the global cap and the account allow:
+     * what other agents hold, plus an initial cap for every empty seat, stays reserved. Once per promotion.
+     */
+    private void grantBonus(Agent a, String promotionId) {
+        if (world.rules.promotionBonus.signum() == 0 || !once("bonus", a.agentId, promotionId)) {
+            return;
+        }
+        Budget b = world.budgets.get(a.agentId);
+        BigDecimal current = b.nextLimit == null ? b.limit : b.nextLimit;
+        BigDecimal reserved = world.budgets.values().stream().filter(o -> o != b)
+                .map(o -> (o.nextLimit == null ? o.limit : o.limit.max(o.nextLimit)).add(o.pendingBonus))
+                .reduce(world.rules.initialLimit.multiply(BigDecimal.valueOf(world.desks.size() - world.budgets.size())),
+                        BigDecimal::add);
+        BigDecimal ceiling = world.rules.globalLimit.min(INITIAL_BALANCE.subtract(reserved));
+        BigDecimal granted = world.rules.promotionBonus.min(ceiling.subtract(current));
+        if (granted.signum() <= 0) {
+            diary(a, "Sem folga no limite global para o bônus da promoção " + promotionId + ".");
+            return;
+        }
+        b.pendingBonus = granted;
+        b.bonusFrom = promotionId;
     }
 
     /**
@@ -1665,7 +1705,7 @@ public class Engine {
 
     private Map<String, Object> rulesView() {
         Model.Rules x = world.rules;
-        return map("globalLimit", x.globalLimit, "ladder", x.ladder, "maxLossPct", x.maxLossPct, "cautiousFactor",
+        return map("globalLimit", x.globalLimit, "ladder", x.ladder, "promotionBonus", x.promotionBonus, "maxLossPct", x.maxLossPct, "cautiousFactor",
                 x.cautiousFactor, "promotion", List.of(
                         map("code", "MIN_TRADES", "required", String.valueOf(x.minTrades)),
                         map("code", "NET_PNL", "required", "> 0.00"),

@@ -687,4 +687,43 @@ class EngineTest extends EngineTestSupport {
         assertEquals(1, events(e, "REVIEW_STARTED").size());
         assertEquals(2, events(e, "ORDER_EXECUTED").size());
     }
+
+    @Test
+    void promotionAddsTheBonusOnceFromTheNextRound() {
+        Engine e = engine();
+        String cause = null;
+        for (int step = 0; step < 96 && events(e, "AGENT_PROMOTED").isEmpty(); step++) {
+            e.step(1);
+        }
+        JsonNode promoted = events(e, "AGENT_PROMOTED").get(0);
+        List<JsonNode> bonus = events(e, "BUDGET_CHANGED").stream()
+                .filter(x -> x.at("/data/reasonCode").asText().equals("PROMOTION_BONUS")).toList();
+        assertEquals(1, bonus.size());
+        cause = bonus.get(0).at("/data/reason").asText();
+        assertTrue(cause.contains(promoted.at("/data/promotionId").asText()), cause);
+        BigDecimal before = new BigDecimal(bonus.get(0).at("/data/previousLimit").asText());
+        BigDecimal after = new BigDecimal(bonus.get(0).at("/data/budget/limit").asText());
+        assertEquals(0, after.subtract(before).compareTo(new BigDecimal("100")));
+
+        // a restart does not grant it again, and a later demotion takes it away
+        Engine restarted = engine();
+        restarted.step(1000);
+        assertEquals(1, events(restarted, "BUDGET_CHANGED").stream()
+                .filter(x -> x.at("/data/reasonCode").asText().equals("PROMOTION_BONUS")).count());
+        for (JsonNode b : json(restarted.snapshot()).get("budgets")) {
+            assertEquals(0, new BigDecimal(b.get("bonus").asText()).signum(), b.toString());
+        }
+    }
+
+    @Test
+    void promotionBonusNeverPassesTheGlobalCap() {
+        Model.Rules rules = new Model.Rules();
+        rules.globalLimit = new BigDecimal("80.00");
+        Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(), rules);
+        e.step(1000);
+        for (JsonNode x : events(e, "BUDGET_CHANGED")) {
+            assertTrue(new BigDecimal(x.at("/data/budget/limit").asText()).compareTo(rules.globalLimit) <= 0);
+        }
+    }
 }

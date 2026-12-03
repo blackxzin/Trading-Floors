@@ -210,7 +210,13 @@ Posições abertas são encerradas no fim da rodada. Esse fechamento forçado s�
 - Escada de teto `[25, 35, 50]`. Demo: limite 50, termina com 35 → próximo teto **25**; cada sequência de
   rodadas aprovadas sobe um degrau (25 → 35 → 50).
 - `BUDGET_CHANGED {budget, previousLimit, reasonCode, reason, causeEventId}`; `causeEventId` = evento que causou
-  (ordem executada ou `ROUND_FINISHED`). `reasonCode`: `ROUND_LOSS`, `ROUND_APPROVED`, `RULE_VIOLATION`, `DEMOTION`, `PROMOTION`.
+  (ordem executada ou `ROUND_FINISHED`). `reasonCode`: `ROUND_LOSS`, `ROUND_APPROVED`, `RULE_VIOLATION`, `DEMOTION`, `PROMOTION_BONUS`.
+
+**Bônus de promoção:** cada promoção soma `rules.promotionBonus` (padrão `100.00`) ao teto do agente, a partir da
+rodada seguinte (`BUDGET_CHANGED` com `reasonCode: "PROMOTION_BONUS"`, também em `budgetHistory`; `reason` cita a
+promoção). O valor é cortado para caber no `globalLimit` e na conta de US$ 1.800 (reservando o teto inicial das mesas
+vazias); sem folga, não há mudança. `Budget` ganha `bonus` (parte do `limit` vinda de promoções): a escada
+25/35/50 vale para `limit - bonus`. O rebaixamento zera o bônus. Uma vez por `promotionId`.
 - `Account` ganha `allocations: [{agentId, limit, marginUsed, exposure}]`.
 - Novo código de rejeição: `MAX_LOSS`.
 
@@ -273,7 +279,8 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
   `ORDER_STATUS_CHANGED` com `status: "UNKNOWN"`. `Order` ganha `closing`, `stopLoss`, `positionId`.
 - Rejeições novas: `ORDER_PENDING`, `SPREAD`, `SYMBOL_BUSY`, `BROKER_REJECTED`, `NOT_EXECUTED`.
 - `PRICE_BAR` ao vivo usa `feed: "LIVE"`; não há notícias, hipóteses nem testes ao vivo (portanto não há promoção).
-- Só agentes dos andares em `trading.live.floors` (padrão `EXNESS_DEMO,SENIOR`) operam na corretora.
+- Só agentes dos andares em `trading.live.floors` operam na corretora. Padrão: todos os andares, lote mínimo (decisão
+  do Lucas para a primeira noite demo; a especificação restringiria a `EXNESS_DEMO,SENIOR`).
 - Pausa global travada pelo backend (conta real, posição desconhecida ou divergente, perda do dia) volta enquanto a
   causa existir, mesmo após `/trading/resume`.
 

@@ -30,6 +30,16 @@ public final class Model {
         public int consistency = 2;
         public int confidentStreak = 3;
         public int demotionFailedRounds = 2;
+        /** Added to an agent's cap by each promotion; lost on demotion. Zero turns it off. */
+        public BigDecimal promotionBonus = new BigDecimal("100.00");
+
+        public BigDecimal getPromotionBonus() {
+            return promotionBonus;
+        }
+
+        public void setPromotionBonus(BigDecimal promotionBonus) {
+            this.promotionBonus = promotionBonus;
+        }
 
         public BigDecimal getInitialLimit() {
             return initialLimit;
@@ -132,7 +142,7 @@ public final class Model {
             boolean ok = initialLimit.signum() > 0 && globalLimit.signum() > 0 && globalLimit.compareTo(account) <= 0
                     && roundSteps > 0 && minTrades >= 1 && consistency >= 1 && confidentStreak >= 1
                     && demotionFailedRounds >= 1 && maxDrawdown.signum() >= 0 && !ladder.isEmpty() && ladder.get(0).signum() > 0 && fraction(maxLossPct)
-                    && fraction(lossPct) && fraction(cautiousFactor);
+                    && fraction(lossPct) && fraction(cautiousFactor) && promotionBonus.signum() >= 0;
             for (int i = 1; ok && i < ladder.size(); i++) {
                 ok = ladder.get(i).compareTo(ladder.get(i - 1)) > 0;
             }
@@ -283,6 +293,11 @@ public final class Model {
         public BigDecimal limit;
         public BigDecimal balance;
         public BigDecimal nextLimit;
+        /** Part of {@code limit} that came from promotions; the ladder applies to the rest. */
+        public BigDecimal bonus = new BigDecimal("0.00");
+        /** Granted by the promotion {@code bonusFrom}, added to the cap when the next round opens. */
+        public BigDecimal pendingBonus = new BigDecimal("0.00");
+        public String bonusFrom;
         public BigDecimal maxLoss;
         public BigDecimal effectiveLimit;
         public BigDecimal lossUsed = new BigDecimal("0.00");
