@@ -72,6 +72,7 @@ public class Engine {
     /** Order ids whose intent is committed and that were not handed to the broker yet. Lost on restart on purpose. */
     private final java.util.Deque<String> queue = new java.util.ArrayDeque<>();
     private BrokerAdapter.Status linkStatus;
+    private volatile Instant lastCycle;
     private boolean reconciled;
     private String blockReason = "Aguardando a primeira reconciliação.";
 
@@ -89,6 +90,7 @@ public class Engine {
             Model.Rules rules, LiveSettings live) {
         this.live = live;
         this.market = live == null ? null : new LiveMarket(live);
+        this.lastCycle = Instant.now(clock);
         rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
         this.rules = rules;
         this.store = store;
@@ -1489,6 +1491,11 @@ public class Engine {
         });
     }
 
+    /** False when LIVE and no cycle finished for two minutes. Takes no lock, so a stuck engine still answers. */
+    public boolean cycleHealthy() {
+        return live == null || Duration.between(lastCycle, Instant.now(clock)).compareTo(Duration.ofMinutes(2)) < 0;
+    }
+
     /** One full live cycle. Called by a single thread; broker calls happen outside the engine lock. */
     public void liveCycle() {
         if (live == null) {
@@ -1504,6 +1511,7 @@ public class Engine {
         }
         liveStep(account.orElse(null));
         dispatch();
+        lastCycle = Instant.now(clock);
     }
 
     private synchronized void liveStep(BrokerAdapter.Account account) {

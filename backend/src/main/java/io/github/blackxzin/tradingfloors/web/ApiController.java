@@ -47,6 +47,13 @@ public class ApiController {
         return json == null ? body(404, Problem.json(404, "NOT_FOUND", "Não encontrado.")) : body(200, json);
     }
 
+    /** 503 when the live cycle stopped: the runner restarts the backend. */
+    @GetMapping("/health")
+    ResponseEntity<String> health() {
+        return engine.cycleHealthy() ? body(200, "{\"status\":\"UP\"}")
+                : body(503, Problem.json(503, "LIVE_CYCLE_STALLED", "Ciclo ao vivo parado."));
+    }
+
     @GetMapping("/snapshot")
     ResponseEntity<String> snapshot() {
         return body(200, engine.snapshot());

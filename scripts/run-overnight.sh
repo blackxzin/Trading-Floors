@@ -19,8 +19,9 @@ logs="$root/logs"
 mkdir -p "$logs"
 
 [[ -f .env ]] || { echo "missing .env (copy .env.example)" >&2; exit 1; }
-set -a; . ./.env; set +a
-export TRADING_MODE="$mode" SERVER_PORT="$backend_port"
+go="${TF_GO:-}" # taken from the command line only: .env can never switch the real bridge on
+# Value of one .env key (an already exported variable wins). Nothing else from .env reaches any process.
+envval() { [[ -n "${!1:-}" ]] && { printf %s "${!1}"; return; }; (set +u; . "$root/.env" >/dev/null; printf %s "${!1}"); }
 
 say() { echo "$(date -Is) $*" | tee -a "$logs/supervisor.log"; }
 busy() { ss -ltn | grep -q "127.0.0.1\(\]\)\?:$1 "; }
@@ -35,17 +36,26 @@ mkdir -p backend/run && cp backend/build/libs/*[!n].jar backend/run/app.jar
 
 start_bridge() {
   cd "$root/integrations/mt5-bridge" || exit 1
-  if [[ "${TF_GO:-}" == yes ]]; then
-    WINEPREFIX="${WINEPREFIX:-$HOME/.wine-tf}" WINEDEBUG=-all exec wine 'C:\Python311\python.exe' server.py
+  if [[ "$go" == yes ]]; then
+    MT5_BRIDGE_FAKE=false WINEPREFIX="${WINEPREFIX:-$HOME/.wine-tf}" WINEDEBUG=-all exec wine 'C:\Python311\python.exe' server.py
   fi
-  MT5_BRIDGE_FAKE=true exec python3 -u server.py
+  BRIDGE_TOKEN="$(envval BRIDGE_TOKEN)" MT5_BRIDGE_FAKE=true exec python3 -u server.py
 }
-start_backend() { cd "$root/backend" && exec java -jar run/app.jar; }
+start_backend() {
+  local key value
+  for key in POSTGRES_PASSWORD POSTGRES_PORT DB_URL DB_USER DB_PASSWORD BRIDGE_TOKEN TRADING_LIVE_FLOORS \
+      ALLOWED_ORIGINS FIXTURES_DIR VAULT_DIR; do
+    value="$(envval "$key")"
+    [[ -n "$value" ]] && export "$key=$value"
+  done
+  export TRADING_MODE="$mode" SERVER_PORT="$backend_port"
+  cd "$root/backend" && exec java -jar run/app.jar
+}
 start_front() { cd "$root/frontend" && exec npm run dev -- --host 127.0.0.1 --port "$front_port" --strictPort --bypass-lock; }
 
 # any HTTP answer proves the bridge is up (without its token it answers 401)
 ok_bridge() { curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$bridge_port/health"; }
-ok_backend() { curl -sf -o /dev/null --max-time 10 "http://127.0.0.1:$backend_port/api/v1/snapshot"; }
+ok_backend() { curl -sf -o /dev/null --max-time 10 "http://127.0.0.1:$backend_port/api/v1/health"; }
 ok_front() { curl -sf -o /dev/null --max-time 10 "http://127.0.0.1:$front_port/"; }
 
 # supervise NAME: restart on exit, or after 3 failed healthchecks in a row (after a 90 s start-up window)
@@ -76,5 +86,5 @@ pids=()
 supervise backend & pids+=($!)
 supervise front & pids+=($!)
 trap 'say "stopping"; kill "${pids[@]}" 2>/dev/null; wait; exit 0' TERM INT
-say "mode=$mode bridge=$([[ $mode != live ]] && echo none || { [[ "${TF_GO:-}" == yes ]] && echo DEMO || echo FAKE; }); logs in $logs"
+say "mode=$mode bridge=$([[ $mode != live ]] && echo none || { [[ "$go" == yes ]] && echo DEMO || echo FAKE; }); logs in $logs"
 wait

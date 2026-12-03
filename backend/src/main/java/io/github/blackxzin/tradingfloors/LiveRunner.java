@@ -34,7 +34,8 @@ class LiveRunner implements SmartLifecycle {
         executor.scheduleWithFixedDelay(() -> {
             try {
                 engine.liveCycle();
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
+                // anything escaping would cancel the schedule for good
                 // the type only: broker errors must not put request data in the log
                 LOG.error("Live cycle failed: {}", e.getClass().getName());
             }
