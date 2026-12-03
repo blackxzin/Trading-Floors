@@ -16,14 +16,14 @@ describe("SceneErrorBoundary", () => {
     expect(screen.getByText("3D scene")).toBeInTheDocument();
   });
 
-  it("falls back to a message instead of taking down the whole app when the scene throws", () => {
+  it("shows the scene error instead of guessing WebGL failed", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {}); // React logs the boundary error; keep test output clean
     render(
       <SceneErrorBoundary>
         <Boom />
       </SceneErrorBoundary>,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(/3D scene unavailable/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/3D scene unavailable: no WebGL2/);
     spy.mockRestore();
   });
 });
