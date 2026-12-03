@@ -36,7 +36,7 @@ function isRookie(agent: Agent): boolean {
   return agent.agentId.toLowerCase().includes("rookie") || agent.personality.toLowerCase().includes("novato");
 }
 
-function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean; onCall: boolean }) {
+function LowPolyAgent({ agent, rookie, onCall, petting }: { agent: Agent; rookie: boolean; onCall: boolean; petting: boolean }) {
   const leftArm = useRef<THREE.Group>(null);
   const rightArm = useRef<THREE.Group>(null);
   const leftLeg = useRef<THREE.Group>(null);
@@ -86,14 +86,18 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
         // negative X swings it behind the head.
         rightArm.current.rotation.x = 2.35;
         rightArm.current.rotation.z = 0.3;
+      } else if (petting) {
+        // The dog stands at the agent's right side; reach down and lean toward it.
+        rightArm.current.rotation.x = 0.32;
+        rightArm.current.rotation.z = 0.82;
       } else {
         rightArm.current.rotation.x = paused ? -0.25 : cautious ? 0.25 : working ? 0.9 : talking ? -Math.sin(t * 5) * 0.65 : walking ? stride * 0.8 : 0.05;
         rightArm.current.rotation.z = paused ? 0.5 : cautious ? 0.18 : 0;
       }
     }
     if (body.current) {
-      body.current.rotation.x = agent.state === "REVIEW" ? -0.16 : working ? -0.12 : talking ? Math.sin(t * 3) * 0.045 : 0;
-      body.current.rotation.z = cautious ? 0.06 : agent.state === "CONFIDENT" ? -0.04 : paused ? 0.12 : 0;
+      body.current.rotation.x = petting ? -0.16 : agent.state === "REVIEW" ? -0.16 : working ? -0.12 : talking ? Math.sin(t * 3) * 0.045 : 0;
+      body.current.rotation.z = petting ? -0.1 : cautious ? 0.06 : agent.state === "CONFIDENT" ? -0.04 : paused ? 0.12 : 0;
     }
   });
 
@@ -311,10 +315,12 @@ export function AgentAvatar({
   agent,
   desksByFloor,
   onClick,
+  petting,
 }: {
   agent: Agent;
   desksByFloor: Record<FloorId, Desk[]>;
   onClick: (agentId: string) => void;
+  petting: boolean;
 }) {
   const group = useRef<THREE.Group>(null);
   const initialized = useRef(false);
@@ -398,7 +404,7 @@ export function AgentAvatar({
         onClick(agent.agentId);
       }}
     >
-      <LowPolyAgent agent={agent} rookie={rookie} onCall={onCall} />
+      <LowPolyAgent agent={agent} rookie={rookie} onCall={onCall} petting={petting} />
     </group>
   );
 }

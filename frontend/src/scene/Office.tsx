@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useOfficeStore } from "../store/officeStore";
 import { FLOOR_ORDER, FLOOR_HEIGHT, ROOFTOP_Y, groupDesksByFloor } from "./layout";
 import { Floor } from "./Floor";
@@ -42,6 +42,7 @@ export function Office({
   const desks = useOfficeStore((s) => s.desks);
   const agents = useOfficeStore((s) => s.agents);
   const calls = useOfficeStore((s) => s.calls);
+  const [petInteractionAgentId, setPetInteractionAgentId] = useState<string | null>(null);
 
   const desksByFloor = useMemo(() => groupDesksByFloor(desks), [desks]);
   const agentList = useMemo(() => Object.values(agents), [agents]);
@@ -62,7 +63,12 @@ export function Office({
       <TowerShell baseY={LOBBY_Y} topY={ROOFTOP_Y} />
       <CityGround y={LOBBY_Y} />
       <Lobby y={LOBBY_Y} />
-      <MaxPatrol y={LOBBY_Y} />
+      <MaxPatrol
+        y={LOBBY_Y}
+        agents={agentList}
+        desksByFloor={desksByFloor}
+        onInteractionChange={setPetInteractionAgentId}
+      />
       <ElevatorShaft topY={ROOFTOP_Y} />
       <FloorRail floorIndex={floorIndex} onSelectFloor={onSelectFloor} agentsByFloor={agentsByFloor} />
       {FLOOR_ORDER.map((floor, i) => (
@@ -88,7 +94,13 @@ export function Office({
       ))}
       <Rooftop y={ROOFTOP_Y} onOpenTv={onOpenTv} tvSource={tvSource} tvAutoplayMuted={tvAutoplayMuted} onOpenCall={onOpenCall} />
       {agentList.map((agent) => (
-        <AgentAvatar key={agent.agentId} agent={agent} desksByFloor={desksByFloor} onClick={onOpenPc} />
+        <AgentAvatar
+          key={agent.agentId}
+          agent={agent}
+          desksByFloor={desksByFloor}
+          onClick={onOpenPc}
+          petting={petInteractionAgentId === agent.agentId}
+        />
       ))}
       <CallOverlay agents={agentList} desksByFloor={desksByFloor} onOpenCall={onOpenCall} />
     </group>
