@@ -66,6 +66,14 @@ string UtcNow()
    return StringFormat("%04d-%02d-%02dT%02d:%02d:%02dZ",t.year,t.mon,t.day,t.hour,t.min,t.sec);
   }
 
+string IsoUtc(const datetime serverTime)
+  {
+   datetime utcTime=serverTime+(TimeGMT()-TimeCurrent());
+   MqlDateTime t;
+   TimeToStruct(utcTime,t);
+   return StringFormat("%04d-%02d-%02dT%02d:%02d:%02dZ",t.year,t.mon,t.day,t.hour,t.min,t.sec);
+  }
+
 bool StartsWith(const string value,const string prefix)
   {
    return StringLen(value)>=StringLen(prefix) && StringSubstr(value,0,StringLen(prefix))==prefix;
@@ -190,7 +198,7 @@ void WriteAck(const string id,const string status,const string code,const ulong 
      json+=",\"deal\":"+IntegerToString((long)deal)+",\"order\":"+IntegerToString((long)order)+
            ",\"position_id\":"+IntegerToString((long)position)+",\"price\":"+DoubleToString(price,8)+
            ",\"volume\":"+DoubleToString(volume,8)+",\"fee\":"+DoubleToString(fee,8)+
-           ",\"magic\":"+IntegerToString(magic)+",\"time\":"+JsonString(TimeToString(when,TIME_DATE|TIME_SECONDS)+"Z");
+           ",\"magic\":"+IntegerToString(magic)+",\"time\":"+JsonString(IsoUtc(when));
    json+="}";
    WriteJsonAtomic("ack-"+id+".tmp","ack-"+id+".json",json);
   }
@@ -305,6 +313,7 @@ string PositionRows()
       first=false;
       out+="{\"ticket\":"+IntegerToString((long)ticket);
       out+=",\"symbol\":"+JsonString(PositionGetString(POSITION_SYMBOL));
+      out+=",\"type\":"+IntegerToString(PositionGetInteger(POSITION_TYPE));
       out+=",\"volume\":"+DoubleToString(PositionGetDouble(POSITION_VOLUME),8);
       out+=",\"price\":"+DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),8);
       out+=",\"magic\":"+IntegerToString(PositionGetInteger(POSITION_MAGIC));

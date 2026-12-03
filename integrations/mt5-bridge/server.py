@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import argparse
+from contextlib import contextmanager
 import re
 import sqlite3
 import threading
@@ -213,17 +214,21 @@ class MQL5FileTransport:
         account = state.get("account")
         if not isinstance(account, dict) or account.get("trade_mode") != "DEMO":
             raise PermissionError("verified demo state required")
+        required_account = ("login", "server", "balance", "equity", "currency", "leverage", "trading_enabled", "trade_allowed")
+        if any(account.get(key) is None for key in required_account):
+            raise RuntimeError("MT5 account snapshot fields missing")
         try:
-            login = int(account.get("login", 0))
+            login = int(account["login"])
         except (TypeError, ValueError):
             raise PermissionError("verified demo identity required") from None
         server = account.get("server")
         if login != self.config.login or server != self.config.server or "real" in str(server).casefold():
             raise PermissionError("verified demo identity required")
+        for key in ("symbols", "positions", "deals", "orders"):
+            if not isinstance(state.get(key), list):
+                raise RuntimeError("MT5 state arrays missing")
         if not isinstance(state.get("symbols"), list) or not isinstance(state.get("positions"), list):
             raise RuntimeError("MT5 state arrays missing")
-        if not isinstance(state.get("deals"), list) or not isinstance(state.get("orders"), list):
-            raise RuntimeError("MT5 history arrays missing")
         return state
 
     def _symbol_row(self, symbol: str, state: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -257,10 +262,14 @@ class MQL5FileTransport:
         row = self._symbol_row(symbol, state)
         if row is None:
             return None
+        required = ("volume_min", "volume_step", "volume_max", "contract_size", "margin_initial", "digits",
+                    "stops_level", "point", "tick_size")
+        if any(row.get(key) is None for key in required):
+            raise RuntimeError("MT5 symbol snapshot fields missing")
         return SimpleNamespace(symbol=symbol, volume_min=row.get("volume_min"), volume_step=row.get("volume_step"),
                                volume_max=row.get("volume_max"), trade_contract_size=row.get("contract_size"),
-                               margin_initial=row.get("margin_initial", 0), digits=row.get("digits", 5),
-                               trade_stops_level=row.get("stops_level", 0), point=row.get("point", 0.00001),
+                               margin_initial=row.get("margin_initial"), digits=row.get("digits"),
+                               trade_stops_level=row.get("stops_level"), point=row.get("point"),
                                filling_mode=0, leverage=state["account"].get("leverage", 0))
 
     def symbol_info_tick(self, symbol: str):
@@ -276,29 +285,39 @@ class MQL5FileTransport:
         state = self._state()
         rows = []
         for p in state["positions"]:
+            required = ("ticket", "symbol", "type", "volume", "price", "magic", "comment")
+            if any(p.get(key) is None for key in required) or int(p["type"]) not in (0, 1):
+                raise RuntimeError("MT5 position snapshot fields missing")
             symbol = p.get("symbol")
             if symbol not in self.config.symbols:
                 raise RuntimeError("unknown open symbol; manual reconciliation required")
-            if ticket is not None and int(p.get("ticket", 0)) != int(ticket):
+            if ticket is not None and int(p["ticket"]) != int(ticket):
                 continue
-            rows.append(SimpleNamespace(ticket=int(p["ticket"]), symbol=symbol, type=int(p.get("type", 0)),
-                                        volume=p.get("volume"), price_open=p.get("price", p.get("price_open")),
-                                        magic=int(p.get("magic", 0)), comment=str(p.get("comment", ""))))
+            rows.append(SimpleNamespace(ticket=int(p["ticket"]), symbol=symbol, type=int(p["type"]),
+                                        volume=p["volume"], price_open=p["price"],
+                                        magic=int(p["magic"]), comment=str(p["comment"])))
         return tuple(rows)
 
     def history_deals_get(self, _start, _end):
         state = self._state()
+        required = ("ticket", "order", "position_id", "symbol", "type", "entry", "volume", "price",
+                    "profit", "commission", "fee", "magic", "comment")
+        if any(any(d.get(key) is None for key in required) for d in state["deals"]):
+            raise RuntimeError("MT5 deal snapshot fields missing")
         return tuple(SimpleNamespace(ticket=int(d["ticket"]), order=int(d.get("order", 0)),
-                                     position_id=int(d.get("position_id", 0)), symbol=d["symbol"],
-                                     type=int(d.get("type", 0)), entry=int(d.get("entry", -1)), volume=d.get("volume"), price=d.get("price"),
-                                     profit=d.get("profit", 0), commission=d.get("commission", 0),
-                                     magic=int(d.get("magic", 0)), comment=str(d.get("comment", "")))
+                                     position_id=int(d["position_id"]), symbol=d["symbol"],
+                                     type=int(d["type"]), entry=int(d["entry"]), volume=d["volume"], price=d["price"],
+                                     profit=d["profit"], commission=d["commission"], fee=d["fee"],
+                                     magic=int(d["magic"]), comment=str(d["comment"]))
                      for d in state["deals"])
 
     def history_orders_get(self, _start, _end):
         state = self._state()
-        return tuple(SimpleNamespace(ticket=int(o["ticket"]), magic=int(o.get("magic", 0)),
-                                     symbol=o["symbol"], comment=str(o.get("comment", "")))
+        required = ("ticket", "symbol", "type", "state", "volume_initial", "volume_current", "price", "magic", "comment")
+        if any(any(o.get(key) is None for key in required) for o in state["orders"]):
+            raise RuntimeError("MT5 order history fields missing")
+        return tuple(SimpleNamespace(ticket=int(o["ticket"]), magic=int(o["magic"]),
+                                     symbol=o["symbol"], comment=str(o["comment"]))
                      for o in state["orders"])
 
     def _ack(self, client_id: str) -> dict[str, Any] | None:
@@ -384,11 +403,19 @@ class BridgeService:
         if self.connected:
             self._demo_guard()
 
+    @contextmanager
     def _db(self):
         db = sqlite3.connect(self.db_path, timeout=5, isolation_level="IMMEDIATE")
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA synchronous=FULL")
-        return db
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     def _db_init(self):
         with self._db() as db:
@@ -515,7 +542,9 @@ class BridgeService:
             for row in rows:
                 request = json.loads(row["request_json"])
                 if request.get("reduceOnly") and str(request.get("positionTicket")) == position_id:
-                    return self.order(row["client_id"])
+                    close = self.order(row["client_id"])
+                    if close.get("status") == "SENT":
+                        return close
             positions = self.mt5.positions_get(ticket=int(position_id))
             if positions is None:
                 raise RuntimeError("position state unavailable")
@@ -913,7 +942,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False
+    allow_reuse_address = True
 
     def __init__(self, service: BridgeService, port: int = PORT):
         super().__init__((HOST, port), Handler)

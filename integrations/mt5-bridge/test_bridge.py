@@ -69,6 +69,8 @@ class BridgeSecurityTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2)
+            restarted = LocalServer(service, port=port)
+            restarted.server_close()
 
     def test_body_cap_rejects_before_json_parse(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,6 +133,18 @@ class BridgeSecurityTests(unittest.TestCase):
             close_request = terminal.orders[-1]
             self.assertEqual(str(position.ticket), closed["positionId"])
 
+    def test_rejected_close_does_not_mask_still_open_position(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service, terminal = self.make_service(tmp)
+            opened = service.open_order(order())
+            position_id = opened["positionId"]
+            with service._db() as db:
+                db.execute("INSERT INTO client_orders(client_id,magic,request_hash,request_json,state,response_json,created_at) "
+                           "VALUES(?,?,?,?,?,?,?)", ("rejected-close", 999, "hash", json.dumps({
+                               "reduceOnly": True, "positionTicket": position_id}), "REJECTED",
+                               json.dumps({"clientOrderId": "rejected-close", "status": "REJECTED"}), "2026-01-01T00:00:00Z"))
+            self.assertEqual({"status": "OPEN", "positionId": position_id}, service.closing_status(position_id))
+
     def test_per_symbol_minimum_and_close_bypass_open_order_rate_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
             terminal = FakeMT5()
@@ -150,14 +164,22 @@ class BridgeSecurityTests(unittest.TestCase):
             cfg = Config(cfg.token, False, cfg.login, cfg.server, cfg.symbols, cfg.max_volume,
                          cfg.max_positions, cfg.max_orders_per_hour, cfg.max_deviation, cfg.db_path,
                          root, 3.0)
-            state = {"schema_version": 1, "generated_at_utc": datetime.now(timezone.utc).isoformat(), "status": "READY", "connected": True,
+            state = {"schema_version": 1, "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": "READY", "connected": True,
                 "account": {"trade_mode": "DEMO", "login": cfg.login, "server": cfg.server,
                             "balance": 1500, "equity": 1500, "currency": "USD", "leverage": 2000,
                             "trading_enabled": False, "trade_allowed": False},
-                "symbols": [], "positions": [], "deals": [], "orders": []}
+                "symbols": [{"available": True, "name": "EURUSD", "volume_min": 0.01, "volume_step": 0.01,
+                             "volume_max": 10, "contract_size": 100000, "margin_initial": 100,
+                             "digits": 5, "stops_level": 0, "point": 0.00001, "tick_size": 0.00001,
+                             "bid": 1.1, "ask": 1.1002, "tick_time_msc": int(datetime.now(timezone.utc).timestamp()*1000)}],
+                "positions": [{"ticket": 22, "symbol": "EURUSD", "type": 1, "volume": 0.01,
+                               "price": 1.1, "magic": 12, "comment": "ea-shape"}],
+                "deals": [], "orders": []}
             (root / "state.json").write_text(json.dumps(state))
             bridge = MQL5FileTransport(cfg, ack_timeout=0.02)
             self.assertTrue(bridge.initialize())
+            self.assertEqual(1, bridge.positions_get()[0].type)  # EA POSITION_TYPE_SELL shape.
+            self.assertEqual(0.01, bridge.symbol_info("EURUSD").volume_min)
             req = {"clientOrderId": "id-1", "symbol": "EURUSD", "type": 0, "volume": 0.01,
                    "sl": 1.0, "magic": 12}
             self.assertIsNone(bridge.order_send(req))
@@ -167,11 +189,17 @@ class BridgeSecurityTests(unittest.TestCase):
             self.assertTrue((root / "cmd-id-1.json").exists())
             ack = {"clientOrderId": "id-1", "status": "SENT", "deal": 111, "order": 222,
                    "position_id": 333, "price": 1.1, "volume": 0.01, "fee": 0.02,
-                   "magic": 12, "time": datetime.now(timezone.utc).isoformat()}
+                   "magic": 12, "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             (root / "ack-id-1.json").write_text(json.dumps(ack))
             fill = bridge.order_ack("id-1")
             self.assertEqual(333, fill.position_id)
             self.assertEqual(0.02, fill.commission)
+
+            bad_position_state = dict(state, positions=[{"ticket": 22, "symbol": "EURUSD", "volume": 0.01,
+                                                         "price": 1.1, "magic": 12, "comment": "ea-shape"}])
+            (root / "state.json").write_text(json.dumps(bad_position_state))
+            with self.assertRaises(RuntimeError):
+                bridge.positions_get()
 
             stale = dict(state, generated_at_utc="2000-01-01T00:00:00+00:00")
             (root / "state.json").write_text(json.dumps(stale))
@@ -185,8 +213,10 @@ class BridgeSecurityTests(unittest.TestCase):
             cfg = Config(cfg.token, False, cfg.login, cfg.server, cfg.symbols, cfg.max_volume,
                          cfg.max_positions, cfg.max_orders_per_hour, cfg.max_deviation, cfg.db_path,
                          root, 3.0)
-            state = {"generated_at_utc": datetime.now(timezone.utc).isoformat(), "status": "READY", "connected": True,
-                "account": {"trade_mode": "DEMO", "login": cfg.login, "server": cfg.server},
+            state = {"generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": "READY", "connected": True,
+                "account": {"trade_mode": "DEMO", "login": cfg.login, "server": cfg.server,
+                            "balance": 1500, "equity": 1500, "currency": "USD", "leverage": 2000,
+                            "trading_enabled": False, "trade_allowed": False},
                 "symbols": [], "positions": [], "deals": [], "orders": []}
             (root / "state.json").write_text(json.dumps(state))
             (root / "ledger-order-2.json").write_text('{"status":"SENDING"}')

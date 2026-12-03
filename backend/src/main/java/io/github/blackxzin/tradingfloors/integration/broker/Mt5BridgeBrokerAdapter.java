@@ -28,7 +28,7 @@ import java.util.Optional;
 @ConditionalOnProperty(name = "trading.mode", havingValue = "live")
 public final class Mt5BridgeBrokerAdapter implements BrokerAdapter {
     private static final String BROKER = "EXNESS_DEMO";
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(4);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration MAX_QUOTE_AGE = Duration.ofSeconds(120);
     private static final Map<String, String> MARKETS = Map.of("BTCUSD", "CRYPTO", "XAUUSD", "GOLD",
             "EURUSD", "FOREX", "US500", "INDICES");
