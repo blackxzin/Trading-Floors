@@ -28,6 +28,11 @@ export interface OfficeData {
   sessionId: string | null;
   replay: Replay | null;
   globalPause: { paused: boolean; reason?: string } | null;
+  // Section 10: the real live/replay badge source (absent on older/replay-only backends → REPLAY).
+  mode: "REPLAY" | "LIVE";
+  // Why the backend itself refuses to lift the pause; stays set across /trading/resume while the
+  // cause lasts. No dedicated event documented yet, so it only moves on a new snapshot/resync.
+  haltReason: string | null;
   account: Account | null;
   round: Round | null;
   rules: Rules | null;
@@ -52,6 +57,8 @@ export function emptyOfficeData(): OfficeData {
     sessionId: null,
     replay: null,
     globalPause: null,
+    mode: "REPLAY",
+    haltReason: null,
     account: null,
     round: null,
     rules: null,
@@ -73,6 +80,8 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     sessionId: snap.sessionId,
     replay: snap.replay,
     globalPause: { paused: snap.globalPause },
+    mode: snap.mode ?? "REPLAY",
+    haltReason: snap.haltReason ?? null,
     account: snap.account,
     round: snap.round,
     rules: snap.rules,

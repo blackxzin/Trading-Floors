@@ -263,6 +263,12 @@ export interface Snapshot {
   // Section 5 only names the field, not its shape; the backend sends a bare boolean. Normalized
   // to {paused, reason?} in the store, matching the GLOBAL_PAUSE_CHANGED event's shape (section 3).
   globalPause: boolean;
+  // Section 10 (Phase 3 live mode): absent on older/replay-only backends, so both are optional —
+  // `mode` is the real badge source (a dead bridge is still LIVE, just "bridge down"); `haltReason`
+  // is why the backend itself is refusing to lift the global pause (stays set across /trading/resume
+  // while the cause lasts).
+  mode?: "REPLAY" | "LIVE";
+  haltReason?: string | null;
   account: Account;
   round: Round;
   rules: Rules;

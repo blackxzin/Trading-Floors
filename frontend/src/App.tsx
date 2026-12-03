@@ -38,6 +38,7 @@ export default function App() {
   const connected = useOfficeStore((s) => s.connected);
   const loadError = useOfficeStore((s) => s.loadError);
   const globalPause = useOfficeStore((s) => s.globalPause);
+  const liveMode = useOfficeStore((s) => s.mode);
 
   const [mode, setMode] = useState<CameraMode>("orbit");
   const [floorIndex, setFloorIndex] = useState(-1);
@@ -74,7 +75,8 @@ export default function App() {
           {globalPause?.paused && <span className="hud-pause"> · trading paused{globalPause.reason ? `: ${globalPause.reason}` : ""}</span>}
         </div>
         <LiveStatusBar />
-        <ReplayControls />
+        {/* Section 10: POST /replay/* answers 400 in live mode; the backend isn't replaying anything. */}
+        {liveMode !== "LIVE" && <ReplayControls />}
         <CameraDock
           mode={mode}
           setMode={setMode}

@@ -62,6 +62,18 @@ describe("applySnapshot", () => {
     const data = applySnapshot(snapshot());
     expect(data.agents["agt_crypto"]?.name).toBe("Bia");
   });
+
+  it("defaults to REPLAY mode and null haltReason on an older backend that omits them", () => {
+    const data = applySnapshot(snapshot());
+    expect(data.mode).toBe("REPLAY");
+    expect(data.haltReason).toBeNull();
+  });
+
+  it("section 10: carries live mode and the backend's haltReason through", () => {
+    const data = applySnapshot(snapshot({ mode: "LIVE", haltReason: "day loss limit reached" }));
+    expect(data.mode).toBe("LIVE");
+    expect(data.haltReason).toBe("day loss limit reached");
+  });
 });
 
 describe("reduceEvent", () => {

@@ -63,6 +63,7 @@ canvas { display: block; }
 .live-badge-live { background: #7a1f1f; color: #ffb3b3; }
 .live-badge-replay { background: #243044; color: #b9c7ea; }
 .live-broker { color: #c9c9d2; }
+.live-halt-reason { color: #ff8a8a; }
 
 .replay-controls, .camera-dock, .hud-buttons {
   display: flex;

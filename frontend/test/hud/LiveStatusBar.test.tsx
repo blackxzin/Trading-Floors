@@ -15,8 +15,10 @@ describe("LiveStatusBar", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
-  it("shows REPLAY when only the SIMULATOR broker is connected", () => {
+  it("shows REPLAY in replay mode, with the simulator's broker status", () => {
     useOfficeStore.setState({
+      mode: "REPLAY",
+      haltReason: null,
       brokers: [{ broker: "SIMULATOR", connected: true, accountMode: "DEMO", stateCertain: true, acceptingOrders: true }],
       globalPause: { paused: false },
     });
@@ -26,20 +28,33 @@ describe("LiveStatusBar", () => {
     expect(screen.getByText(/reconciled/)).toBeInTheDocument();
   });
 
-  it("shows LIVE DEMO when a real broker (EXNESS_DEMO) is connected", () => {
+  it("shows LIVE DEMO from snapshot mode, even if the broker bridge is down", () => {
     useOfficeStore.setState({
-      brokers: [
-        { broker: "SIMULATOR", connected: false, accountMode: "DEMO", stateCertain: true, acceptingOrders: false },
-        { broker: "EXNESS_DEMO", connected: true, accountMode: "DEMO", stateCertain: true, acceptingOrders: true },
-      ],
+      mode: "LIVE",
+      haltReason: null,
+      brokers: [{ broker: "EXNESS_DEMO", connected: false, accountMode: "DEMO", stateCertain: false, acceptingOrders: false }],
       globalPause: { paused: false },
     });
     render(<LiveStatusBar />);
     expect(screen.getByText("LIVE DEMO")).toBeInTheDocument();
+    expect(screen.getByText(/bridge down/)).toBeInTheDocument();
+  });
+
+  it("shows the backend's haltReason by the pause button", () => {
+    useOfficeStore.setState({
+      mode: "LIVE",
+      haltReason: "day loss limit reached",
+      brokers: [{ broker: "EXNESS_DEMO", connected: true, accountMode: "DEMO", stateCertain: true, acceptingOrders: false }],
+      globalPause: { paused: true },
+    });
+    render(<LiveStatusBar />);
+    expect(screen.getByText(/halted by backend: day loss limit reached/)).toBeInTheDocument();
   });
 
   it("asks for confirmation before pausing, and calls tradingPause when confirmed", async () => {
     useOfficeStore.setState({
+      mode: "REPLAY",
+      haltReason: null,
       brokers: [{ broker: "SIMULATOR", connected: true, accountMode: "DEMO", stateCertain: true, acceptingOrders: true }],
       globalPause: { paused: false },
     });
