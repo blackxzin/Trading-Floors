@@ -104,6 +104,13 @@ Um site aberto no navegador consegue falar com `localhost`.
 
 Testes: LLM falso malicioso (pede ordem, limite, `../`, referência futura, saída gigante) não muda risco nem escapa do vault; rodada fechada duas vezes; 50→35→25→35→50 após restart.
 
+## Riscos aceitos
+
+| Data | Item | Risco | Quem aceitou | Vale até |
+|------|------|-------|--------------|----------|
+| 2026-12-02 | A3 não implementado (sem token local nas escritas) | qualquer processo local pode pausar ou retomar; página de navegador continua bloqueada por `Origin`/`Host` | Lucas | só a noite de 02/12/2026, conta demo; implementar em 03/12 |
+| 2026-12-02 | `TRADING_LIVE_FLOORS` com os quatro andares | agentes do Laboratório operam na conta demo com regra de 3 barras sem teste (a especificação reserva a Exness aos andares 3 e 4) | Lucas | conta demo, lote mínimo |
+
 ## Revisão por fase
 
 | Fase | Cyber confere |
