@@ -19,6 +19,7 @@ export function Rooftop({
   onOpenCall?: (callId?: string) => void;
 }) {
   const water = useRef<THREE.Mesh>(null);
+  const waterTint = useRef<THREE.Mesh>(null);
   const ripples = useRef<THREE.Mesh[]>([]);
   const headline = useOfficeStore((s) => s.news[0]?.headline);
   const calls = useOfficeStore((s) => s.calls);
@@ -27,15 +28,16 @@ export function Rooftop({
   useFrame((frame) => {
     if (!water.current) return;
     const t = frame.clock.elapsedTime;
-    water.current.position.y = Math.sin(t * 0.8) * 0.015;
+    water.current.position.y = 0.22 + Math.sin(t * 0.8) * 0.015;
     const mat = water.current.material as THREE.MeshStandardMaterial;
-    mat.emissiveIntensity = 0.18 + Math.sin(t * 1.3) * 0.05;
+    mat.emissiveIntensity = 0.9 + Math.sin(t * 1.3) * 0.1;
+    if (waterTint.current) waterTint.current.position.y = water.current.position.y + 0.014;
     ripples.current.forEach((ripple, index) => {
       if (!ripple) return;
       const phase = (t * 0.28 + index / 3) % 1;
       ripple.scale.set(0.8 + phase * 0.7, 0.8 + phase * 0.35, 1);
-      ripple.position.y = water.current!.position.y + 0.245 + index * 0.001;
-      (ripple.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - phase);
+      ripple.position.y = water.current!.position.y + 0.035 + index * 0.001;
+      (ripple.material as THREE.MeshBasicMaterial).opacity = 0.72 * (1 - phase);
     });
   });
 
@@ -58,13 +60,36 @@ export function Rooftop({
         <boxGeometry args={[3.5, 0.08, 2.4]} />
         <meshStandardMaterial color="#d8d2c0" roughness={0.8} />
       </mesh>
+      {/* Individually cut pale stone tiles make the pool edge read as a finished coping. */}
+      {Array.from({ length: 8 }, (_, i) => {
+        const x = -0.6 - 1.4 + i * 0.4;
+        return [-1, 1].map((side) => (
+          <mesh key={`long-coping-${i}-${side}`} position={[x, 0.21, side * 1.08]}>
+            <boxGeometry args={[0.37, 0.055, 0.22]} />
+            <meshStandardMaterial color={i % 2 ? "#f0eadc" : "#ddd5c2"} roughness={0.52} />
+          </mesh>
+        ));
+      })}
+      {Array.from({ length: 5 }, (_, i) => {
+        const z = -0.8 + i * 0.4;
+        return [-1, 1].map((side) => (
+          <mesh key={`short-coping-${i}-${side}`} position={[-0.6 + side * 1.62, 0.21, z]}>
+            <boxGeometry args={[0.22, 0.055, 0.37]} />
+            <meshStandardMaterial color={i % 2 ? "#f0eadc" : "#ddd5c2"} roughness={0.52} />
+          </mesh>
+        ));
+      })}
       <mesh position={[-0.6, 0.06, 0]}>
         <boxGeometry args={[3.2, 0.3, 2.1]} />
         <meshStandardMaterial color="#1c3b4a" roughness={0.6} />
       </mesh>
       <mesh ref={water} position={[-0.6, 0.22, 0]}>
         <boxGeometry args={[3.0, 0.02, 1.9]} />
-        <meshStandardMaterial color="#5fd0e8" emissive="#5fd0e8" emissiveIntensity={0.2} transparent opacity={0.75} />
+        <meshPhysicalMaterial color="#a9f6ff" emissive="#70eaff" emissiveIntensity={0.9} roughness={0.08} metalness={0.12} clearcoat={1} clearcoatRoughness={0.04} />
+      </mesh>
+      <mesh ref={waterTint} position={[-0.6, 0.234, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.98, 1.88]} />
+        <meshBasicMaterial color="#35dff8" toneMapped={false} transparent opacity={0.5} depthWrite={false} />
       </mesh>
       {[0, 1, 2].map((index) => (
         <mesh
@@ -73,8 +98,21 @@ export function Rooftop({
           position={[-0.6 + (index - 1) * 0.56, 0.47, (index % 2 ? 0.25 : -0.22)]}
           rotation={[-Math.PI / 2, 0, 0]}
         >
-          <torusGeometry args={[0.24, 0.012, 4, 24]} />
-          <meshBasicMaterial color="#b8f4ff" transparent opacity={0.35} depthWrite={false} />
+          <torusGeometry args={[0.24, 0.018, 4, 24]} />
+          <meshBasicMaterial color="#e4fdff" toneMapped={false} transparent opacity={0.72} depthWrite={false} />
+        </mesh>
+      ))}
+      {/* Stainless ladder at pool's east edge, with rungs descending into the water. */}
+      {[-0.36, 0.36].map((z) => (
+        <mesh key={`ladder-rail-${z}`} position={[0.82, 0.34, z]} rotation={[0, 0, -0.12]}>
+          <cylinderGeometry args={[0.035, 0.035, 0.72, 8]} />
+          <meshStandardMaterial color="#c7d5d8" metalness={0.82} roughness={0.22} />
+        </mesh>
+      ))}
+      {[0.14, 0.36, 0.58].map((y) => (
+        <mesh key={`ladder-rung-${y}`} position={[0.78 - (0.36 - y) * 0.12, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.025, 0.025, 0.72, 8]} />
+          <meshStandardMaterial color="#dce8e9" metalness={0.86} roughness={0.2} />
         </mesh>
       ))}
 

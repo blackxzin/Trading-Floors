@@ -143,6 +143,19 @@ describe("PcPanel", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
   });
 
+  it("shows a bounded agent timeout and retries instead of staying on loading", async () => {
+    vi.mocked(api.agent).mockRejectedValueOnce(new Error("request timed out: /agents/agt_crypto"));
+    render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("request timed out");
+    expect(screen.queryByText("loading…")).not.toBeInTheDocument();
+
+    vi.mocked(api.agent).mockResolvedValueOnce(detail());
+    await userEvent.click(screen.getByRole("button", { name: "retry" }));
+    await waitFor(() => expect(screen.getByText("Bia")).toBeInTheDocument());
+    expect(api.agent).toHaveBeenCalledTimes(2);
+  });
+
   it("QA: a hung chart request (bounded fetch rejects) shows an error + retry instead of spinning forever", async () => {
     vi.mocked(api.agent).mockResolvedValue(detail({ agent: { ...detail().agent, symbol: "BTCUSD" } }));
     vi.mocked(api.agentChart).mockRejectedValueOnce(new Error("request timed out: /agents/agt_crypto/chart"));
