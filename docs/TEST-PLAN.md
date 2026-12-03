@@ -98,10 +98,14 @@ Não usar conta real nem tentar ordem para verificar a recusa: simular `REAL`/`C
 | M309 | Simular crash de ponte, backend e frontend sob `run-overnight.sh`; reiniciar o processo supervisor. | Serviços voltam, logs continuam em `logs/` sem credenciais, reconciliação vem antes da retomada; estado incerto fica pausado. Não há processos ou ordens duplicados. |
 | M310 | Inspecionar conta em modo hedging e netting; dois agentes tentam mesmo símbolo. | Hedging atribui por `clientOrderId`/magic; netting sem atribuição segura recusa o segundo agente. Posição e negócio reconciliam com P&L individual/global. |
 | M311 | Manter ponte falsa em execução por uma noite ou janela equivalente documentada; injetar falhas de rede e restart; consultar saúde, eventos e conta periodicamente. | Sem ordem duplicada, exposição acima do teto, progresso silenciosamente parado, divergência de posição/P&L ou segredo em log. Toda falha tem estado visível; se reconciliação não fechar, execução segue pausada. Registrar contagem de ordens, recusas, reinícios e tempo em estado incerto. |
-| M312 | **Adiado até GO do Boss**, após todas as fases concluídas e testadas: repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
+| M312 | Repetir fluxo completo de conexão, ordem mínima, fechamento, restart e reconciliação com ponte **falsa** em modo `DEMO`. | `trade_mode` verificado na conexão e antes de cada envio; ordem/deal/posição/P&L batem entre ponte falsa, API e UI. Kill switch funciona; nenhuma credencial ou terminal externo é usado. |
+| M313 | Configurar `TRADING_LIVE_FLOORS=LAB,SIM_DESK,EXNESS_DEMO,SENIOR`; provocar proposta de cada um dos quatro agentes em andar distinto na ponte falsa. | Cada andar autorizado negocia somente volume mínimo válido; limites individuais, margem e teto global continuam valendo. Andar fora da lista é recusado; `REVIEW`/pausa impedem ordem em qualquer andar. |
+| M314 | Promover agente, repetir evento, reiniciar e promover outro com bônus configurado de US$ 100. | Cada promoção soma US$ 100 ao teto daquele agente uma vez; `BUDGET_CHANGED` aponta `PROMOTION` e evento causador. Teto permanece dentro das regras globais e da conta US$ 1.800; nunca libera ordem acima da margem global. |
+| M315 | Perder US$ 59,99 e depois cruzar US$ 60 de perda diária agregada na ponte falsa; reiniciar e cruzar meia-noite configurada. | Antes do limite, regras normais; ao atingir US$ 60, pausa global durável e nenhuma nova ordem. Reinício não zera a perda. Virada do dia segue regra documentada sem retomada silenciosa; fechamento redutor só com conta certa. |
+| M316 | **Adiado até todas as fases passarem, Cyber aprovar e Boss dar GO explícito:** repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
 
-**Bloqueio do gate noturno:** qualquer falha em M301–M310, ou Cyber sem parecer positivo, mantém `LIVE`
-pausado. M311 com ponte falsa precisa passar antes de M312. No soak demo, pausa imediata diante de conta não demo,
+**Bloqueio do gate noturno:** qualquer falha em M301–M315, ou Cyber sem parecer positivo, mantém `LIVE`
+pausado. M311 com ponte falsa precisa passar antes de M316. No soak demo, pausa imediata diante de conta não demo,
 estado incerto, ordem duplicada, reconciliação divergente, exposição acima do teto ou ausência de cotação válida.
 
 ## Segurança obrigatória em cada fase aplicável
@@ -118,6 +122,10 @@ Os `DEVE` de [SECURITY.md](SECURITY.md) bloqueiam a fase indicada naquele docume
 | S06 | `../`, caminho absoluto, ID forjado e symlink no vault; nota com Markdown ativo. | Sem acesso fora da raiz, execução de plugin ou alteração de risco pelo conteúdo da nota. |
 | S07 | Dado futuro de preço, notícia, atualização, nota e resultado. | Nunca aparece em REST, WS, snapshot, prompt do LLM, consulta do agente ou UI antes do horário permitido. |
 | S08 | Escrever sem token local na fase 3, `Content-Type` incorreto, corpo >16 KiB, texto/`steps`/`limit` acima do contrato. | Recusa com código adequado; sem efeito; registro de idempotência não contém corpo com credencial. |
+
+**Exceção temporária de A3 (02/12/2026):** Lucas aceitou operar hoje sem token local nas escritas do backend.
+Registrar S08/A3 como risco aceito, **não** como teste aprovado; manter os demais limites de S08. Cyber registra
+o risco e a data em `SECURITY.md`. A exceção não elimina a exigência de QA, Cyber e GO do Boss antes de conectar demo.
 
 ## Fase 4 — aceite pela interface e entrega
 
