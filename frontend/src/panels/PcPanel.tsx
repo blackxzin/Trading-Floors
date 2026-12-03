@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { AgentChart, AgentDetail, RawFill } from "../api/types";
+import { useOfficeStore } from "../store/officeStore";
+import { quoteAgeSeconds, quoteDisplayState } from "../api/quoteStatus";
 import { Panel } from "./Panel";
 
 export function lastDecisionText(d: AgentDetail["lastDecision"]): string {
@@ -31,6 +33,20 @@ export function totalFees(fills: NormalizedFill[]): number {
   return fills.reduce((sum, f) => sum + Number(f.fee || 0), 0);
 }
 
+function PriceChart({ bars }: { bars: AgentChart["bars"] }) {
+  const values = bars.slice(-36).map((bar) => Number(bar.close)).filter(Number.isFinite);
+  if (values.length < 2) return <p className="panel-sparkline">Waiting for two backend bars.</p>;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const points = values.map((value, index) => `${(index / (values.length - 1)) * 100},${36 - ((value - min) / span) * 32}`).join(" ");
+  return (
+    <svg className="price-chart" viewBox="0 0 100 40" role="img" aria-label={`Backend price chart, ${values.length} bars; first ${values[0]}, latest ${values.at(-1)}`}>
+      <polyline points={points} fill="none" stroke="#7ee0ae" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 function isRookie(agent: AgentDetail["agent"]): boolean {
   return agent.agentId.toLowerCase().includes("rookie") || /rookie|novato/i.test(agent.personality);
 }
@@ -40,11 +56,16 @@ function isRookie(agent: AgentDetail["agent"]): boolean {
 // in one GET /agents/{id} (section 5). All backend text rendered with textContent-equivalent JSX,
 // never dangerouslySetInnerHTML.
 export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onOpenNote?: (noteRef: string, title: string) => void; onClose: () => void }) {
+  const marketPrices = useOfficeStore((s) => s.marketPrices);
+  const mode = useOfficeStore((s) => s.mode);
+  const [quoteNow, setQuoteNow] = useState(Date.now());
   const [detail, setDetail] = useState<AgentDetail | null>(null);
   const [chart, setChart] = useState<AgentChart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chartError, setChartError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+
+  useEffect(() => { const timer = window.setInterval(() => setQuoteNow(Date.now()), 5_000); return () => window.clearInterval(timer); }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,20 +78,29 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
       .then((d) => {
         if (cancelled) return;
         setDetail(d);
-        const symbol = d.agent.symbol;
-        if (!symbol) return;
-        api
-          .agentChart(agentId, symbol)
-          .then((c) => !cancelled && setChart(c))
-          // QA: the backend can hang on this endpoint (zero bytes, no error) — a bounded fetch
-          // (api/client.ts) turns that into a catchable error instead of spinning forever.
-          .catch((e) => !cancelled && setChartError(e instanceof Error ? e.message : "could not load chart"));
       })
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "could not load agent"));
     return () => {
       cancelled = true;
     };
   }, [agentId, retryToken]);
+
+  useEffect(() => {
+    const symbol = detail?.agent.symbol;
+    if (!symbol) return;
+    let cancelled = false;
+    const loadChart = () => api.agentChart(agentId, symbol)
+      .then((next) => {
+        if (cancelled) return;
+        setChart(next);
+        setChartError(null);
+      })
+      // Bounded GET keeps a backend stall visible; keep previous chart but label update failure.
+      .catch((e) => { if (!cancelled) setChartError(e instanceof Error ? e.message : "could not update chart"); });
+    void loadChart();
+    const timer = window.setInterval(() => void loadChart(), 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [agentId, detail?.agent.symbol]);
 
   return (
     <Panel label="agent PC" busy={!detail && !error} onClose={onClose}>
@@ -90,6 +120,16 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
             {detail.agent.symbol || detail.agent.specialty} · session P&amp;L {detail.agent.sessionPnl} · state{" "}
             {detail.agent.state.toLowerCase()}
           </p>
+          {(() => {
+            const quote = (detail.agent.symbol ? marketPrices[detail.agent.symbol] : undefined) ?? chart?.marketPrice;
+            const state = quoteDisplayState(quote ?? undefined, mode, quoteNow);
+            const age = quoteAgeSeconds(quote ?? undefined, mode, quoteNow);
+            return <section className="quote-detail" aria-label="backend market quote">
+              <b>Market quote · {quote?.displaySymbol ?? detail.agent.symbol ?? detail.agent.specialty}</b>
+              {quote?.price != null ? <p>{quote.price}{quote.change != null && ` · change ${quote.change}`}</p> : <p>Quote unavailable from backend.</p>}
+              <small>{quote ? `${state} · ${quote.source} · ${quote.time ? new Date(quote.time).toLocaleString() : "time unavailable"}${age == null ? "" : ` · ${age}s old`}` : "Source, time, and freshness unavailable."}</small>
+            </section>;
+          })()}
           <p>
             <small>last decision: </small>
             {lastDecisionText(detail.lastDecision)}
@@ -151,11 +191,18 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
             )}
             {chart && (() => {
               const fills = chart.fills.map(normalizeFill);
+              const lastBar = chart.bars.at(-1);
               return (
                 <>
+                  <p className="market-quote-readout">
+                    {lastBar
+                      ? `Last closed bar · ${detail.agent.symbol} ${lastBar.close} · ${lastBar.feed ?? "source unknown"} · bar time ${Number.isFinite(Date.parse(lastBar.time)) ? new Date(lastBar.time).toLocaleString() : "time unavailable"} · exact current quote unavailable`
+                      : `No price bars available for ${detail.agent.symbol}; current quote unavailable.`}
+                  </p>
                   <p className="panel-sparkline">
                     {chart.bars.length === 0 ? "no bars yet" : chart.bars.slice(-20).map((b) => b.close).join(" → ")}
                   </p>
+                  <PriceChart bars={chart.bars} />
                   <b>execution cost</b>
                   <ul>
                     {fills.slice(-10).map((f) => (

@@ -71,6 +71,8 @@ export const api = {
   news: (before?: string, limit = 50) =>
     get<{ items: News[]; nextBefore?: string }>(`/news?${before ? `before=${encodeURIComponent(before)}&` : ""}limit=${limit}`),
   hypotheses: (market?: string) => get<{ items: Hypothesis[] }>(`/hypotheses${market ? `?market=${encodeURIComponent(market)}` : ""}`),
+  createHypothesis: (agentId: string, body: { title: string; idea: string; why: string; evidence?: { kind: "NEWS"; id: string }[] }) =>
+    post(`/agents/${encodeURIComponent(agentId)}/hypotheses`, body),
   call: (id: string) => get<Call>(`/calls/${encodeURIComponent(id)}`),
   note: (ref: string) =>
     get<{ noteRef: string; frontmatter: Record<string, unknown>; markdown: string; obsidianUri: string }>(

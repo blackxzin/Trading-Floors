@@ -30,10 +30,10 @@ describe("BoardPanel", () => {
     });
     render(<BoardPanel onClose={vi.fn()} />);
     expect(screen.getByText("Breakout continuation")).toBeInTheDocument();
-    const meta = screen.getByText(/Bia/);
-    expect(meta.textContent).toContain("crypto");
-    expect(meta.textContent).toContain("validated in test");
-    expect(meta.textContent).toContain("evidence: 1");
+    const meta = screen.getByText(/validated in test/);
+    expect(meta.closest("li")).toHaveTextContent("Bia");
+    expect(meta).toHaveTextContent("crypto");
+    expect(meta).toHaveTextContent("evidence: 1");
     // noteRef is a vault-relative path, not a URL: never a bare anchor built from it directly
     expect(screen.queryByRole("link")).toBeNull();
   });

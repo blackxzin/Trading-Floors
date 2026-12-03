@@ -2,13 +2,12 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import type { Agent, Desk, Floor as FloorId } from "../api/types";
+import type { Agent, Call, Desk, Floor as FloorId } from "../api/types";
 import { useOfficeStore } from "../store/officeStore";
-import { agentTargetPosition } from "./layout";
+import { agentTargetPosition, loungeCallPosition } from "./layout";
 
-// Boss's rooftop/phone task, call-link half (the phone-to-ear pose + ring/speech icon live in
-// AgentAvatar.tsx instead, per Boss's split): a dashed line linking an active call's caller and
-// callee(s) across floors, click opens the call panel. Driven only by store.calls
+// Dashed line links active calls and recent backend newsroom relays; click opens call details.
+// Driven only by store.calls
 // (CALL_STARTED/CALL_ENDED) — no client-invented call state. Uses each participant's logical
 // target position (agentTargetPosition) rather than their live lerped position, which is accurate
 // enough since a call's participants are stationary at a desk/lounge phone, not walking.
@@ -70,20 +69,28 @@ export function CallOverlay({
   onOpenCall?: (callId?: string) => void;
 }) {
   const calls = useOfficeStore((s) => s.calls);
+  const simTime = useOfficeStore((s) => s.replay?.simTime);
   const byId = useMemo(() => {
     const out: Record<string, Agent> = {};
     for (const a of agents) out[a.agentId] = a;
     return out;
   }, [agents]);
 
-  const positionOf = (agentId: string) => () => {
+  const positionOf = (agentId: string, call: Call) => () => {
     const agent = byId[agentId];
     if (!agent) return null;
-    const [x, yFloor, z] = agentTargetPosition(agent, desksByFloor);
+    const [x, yFloor, z] = loungeCallPosition(call, agentId) ?? agentTargetPosition(agent, desksByFloor);
     return new THREE.Vector3(x, yFloor + 0.9, z);
   };
 
-  const activeCalls = Object.values(calls).filter((c) => c.endedAt == null);
+  const now = Date.parse(simTime || "");
+  const activeCalls = Object.values(calls).filter((call) => {
+    if (call.endedAt == null) return true;
+    if (call.topic.kind !== "NEWS" || call.fromPhone !== "LOUNGE" || !Number.isFinite(now)) return false;
+    const ended = Date.parse(call.endedAt);
+    const ageMs = now - ended;
+    return Number.isFinite(ended) && ageMs >= 0 && ageMs <= 90_000;
+  });
 
   const items: ReactNode[] = [];
   for (const call of activeCalls) {
@@ -93,8 +100,8 @@ export function CallOverlay({
       items.push(
         <CallLink
           key={`link:${call.callId}:${toId}`}
-          a={positionOf(call.fromAgentId)}
-          b={positionOf(toId)}
+          a={positionOf(call.fromAgentId, call)}
+          b={positionOf(toId, call)}
           onOpen={() => onOpenCall?.(call.callId)}
         />,
       );

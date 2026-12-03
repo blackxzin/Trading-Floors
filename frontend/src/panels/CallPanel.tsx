@@ -22,7 +22,7 @@ function RefView({ value, onOpenCall }: { value: unknown; onOpenCall?: (id: stri
   if (ref.kind === "NEWS") {
     const item = news.find((n) => n.newsId === ref.id);
     if (!item) return <span>NEWS · {ref.id}</span>;
-    return <SafeLink href={item.url}>{item.headline}</SafeLink>;
+    return <span className="call-news-ref"><SafeLink href={item.url}>{item.headline}</SafeLink>{item.summary && <small>{item.summary}</small>}<small>{item.source} · {item.feed.toLowerCase()} · {new Date(item.publishedAt).toLocaleString()}</small></span>;
   }
   if (ref.kind === "HYPOTHESIS") {
     const item = hypotheses[ref.id];

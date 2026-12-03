@@ -2,9 +2,9 @@ import { useRef } from "react";
 import { Billboard, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import type { Agent, Desk, Floor as FloorId } from "../api/types";
+import type { Agent, Call, Desk, Floor as FloorId } from "../api/types";
 import { useOfficeStore } from "../store/officeStore";
-import { agentTargetPosition, ELEVATOR_LOCAL, floorY } from "./layout";
+import { agentTargetPosition, ELEVATOR_LOCAL, floorY, loungeCallPosition, loungeChatPosition } from "./layout";
 
 const STATE_STYLE: Record<Agent["state"], { color: string; mark: string }> = {
   NORMAL: { color: "#60c9a8", mark: "N" },
@@ -49,13 +49,17 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
   const jacket = rookie ? "#7656a9" : market.colors[seed % market.colors.length];
   const detail = rookie ? "#e5c7ff" : market.detail;
   const pants = PANTS[(seed >>> 14) % PANTS.length];
+  const hairColor = ["#342a27", "#a65f38", "#d3b06a", "#566773", "#7f4560"][(seed >>> 9) % 5];
+  const hairStyle = (seed >>> 12) % 3;
+  const glasses = /metód|analít|sistem|disciplin|cétic|quant|research/i.test(agent.personality);
+  const faceAccent = /curios|rápid|bold|aggress/i.test(agent.personality) ? "#ffd166" : detail;
   const headScale = 0.92 + ((seed >>> 19) % 4) * 0.045;
   const antennaTilt = ((seed >>> 23) % 5 - 2) * 0.12;
 
   useFrame((frame) => {
     const t = frame.clock.elapsedTime;
     const walking = agent.activity === "WALKING" || agent.activity === "IN_ELEVATOR";
-    const sitting = agent.activity === "RESTING" || agent.activity === "WORKING";
+    const sitting = agent.activity === "RESTING" || agent.activity === "WORKING" || agent.activity === "WATCHING_TV";
     const working = agent.activity === "WORKING";
     const talking = agent.activity === "TALKING";
     const stride = walking ? Math.sin(t * 9 + (seed % 13)) * 0.55 : 0;
@@ -95,10 +99,14 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
 
   return (
     <group ref={body} scale={rookie ? 0.96 : 1}>
-      {/* Rounded original robot shell. Market palette and silhouette variation identify each agent. */}
+      {/* Low-poly tailored torso; backend identity still drives palette and market badge. */}
       <mesh position={[0, 0.02, 0]} castShadow>
-        <capsuleGeometry args={[0.245, 0.35, 3, 6]} />
+        <cylinderGeometry args={[0.27, 0.34, 0.48, 6, 1]} />
         <meshStandardMaterial color={jacket} roughness={0.86} />
+      </mesh>
+      <mesh position={[0, 0.18, -0.04]} rotation={[0.16, 0, 0]}>
+        <coneGeometry args={[0.12, 0.18, 3]} />
+        <meshStandardMaterial color={detail} roughness={0.8} />
       </mesh>
       <mesh position={[0, 0.03, -0.238]}>
         <boxGeometry args={[0.29, 0.18, 0.035]} />
@@ -109,11 +117,25 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
         <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.48} />
       </mesh>
 
-      {/* Rounded robot head with luminous face screen, ear-caps and agent-specific antenna. */}
+      {/* Low-poly head and market-lit face; head silhouette varies by agent identity. */}
       <mesh position={[0, 0.49, 0]} scale={[headScale, headScale, headScale]} castShadow>
-        <icosahedronGeometry args={[0.285, 1]} />
+        {seed % 2 === 0 ? <icosahedronGeometry args={[0.285, 1]} /> : <dodecahedronGeometry args={[0.285, 0]} />}
         <meshStandardMaterial color={rookie ? "#c5b5d9" : "#bcc8cf"} roughness={0.56} metalness={0.16} />
       </mesh>
+      {/* Lightweight faceted hair choices make roster members recognizable without textures. */}
+      {hairStyle === 0 ? (
+        <mesh position={[0, 0.68, 0.025]} scale={[0.95, 0.42, 0.9]} castShadow>
+          <dodecahedronGeometry args={[0.21, 0]} /><meshStandardMaterial color={hairColor} roughness={0.92} />
+        </mesh>
+      ) : hairStyle === 1 ? (
+        <mesh position={[0.035, 0.68, 0.02]} rotation={[0, 0, -0.12]} scale={[0.96, 0.38, 0.9]} castShadow>
+          <icosahedronGeometry args={[0.21, 0]} /><meshStandardMaterial color={hairColor} roughness={0.92} />
+        </mesh>
+      ) : (
+        <mesh position={[0, 0.66, 0.015]} rotation={[0, 0, 0.08]} castShadow>
+          <coneGeometry args={[0.25, 0.16, 5]} /><meshStandardMaterial color={hairColor} roughness={0.92} />
+        </mesh>
+      )}
       <mesh position={[0, 0.49, -0.255]} scale={[1.35, 0.68, 0.32]}>
         <sphereGeometry args={[0.17, 7, 5]} />
         <meshStandardMaterial color="#12212a" metalness={0.45} roughness={0.25} />
@@ -128,24 +150,30 @@ function LowPolyAgent({ agent, rookie, onCall }: { agent: Agent; rookie: boolean
       </mesh>
       <mesh position={[0, 0.445, -0.305]}>
         <boxGeometry args={[0.07, 0.016, 0.012]} />
-        <meshStandardMaterial color="#84f1dd" emissive="#84f1dd" emissiveIntensity={0.45} />
+        <meshStandardMaterial color={faceAccent} emissive={faceAccent} emissiveIntensity={0.45} />
       </mesh>
+      {glasses && [-0.065, 0.065].map((x) => (
+        <mesh key={x} position={[x, 0.505, -0.318]}>
+          <torusGeometry args={[0.044, 0.008, 4, 8]} /><meshStandardMaterial color="#d9e1df" metalness={0.55} roughness={0.3} />
+        </mesh>
+      ))}
+      {glasses && <mesh position={[0, 0.505, -0.318]}><boxGeometry args={[0.035, 0.008, 0.008]} /><meshStandardMaterial color="#d9e1df" metalness={0.55} /></mesh>}
       {[-0.27, 0.27].map((x) => (
         <mesh key={x} position={[x, 0.48, 0]}>
           <sphereGeometry args={[0.075, 6, 5]} />
           <meshStandardMaterial color={detail} metalness={0.45} roughness={0.35} />
         </mesh>
       ))}
-      <group position={[0.02, 0.73, 0]} rotation={[0, 0, antennaTilt]}>
+      {seed % 3 !== 0 && <group position={[0.02, 0.73, 0]} rotation={[0, 0, antennaTilt]}>
         <mesh position={[0, 0.075, 0]}>
           <cylinderGeometry args={[0.018, 0.024, 0.15, 5]} />
           <meshStandardMaterial color="#778995" metalness={0.55} />
         </mesh>
         <mesh position={[0, 0.16, 0]}>
           <icosahedronGeometry args={[0.045, 0]} />
-          <meshStandardMaterial color={detail} emissive={detail} emissiveIntensity={0.55} />
+          <meshStandardMaterial color={faceAccent} emissive={faceAccent} emissiveIntensity={0.55} />
         </mesh>
-      </group>
+      </group>}
       {onCall && (
         <Billboard position={[0.39, 1.02, -0.02]}>
           <group ref={callBadge}>
@@ -294,21 +322,40 @@ export function AgentAvatar({
   const lastFloor = useRef<FloorId | null>(null);
   const route = useRef<THREE.Vector3[]>([]);
   const rookie = isRookie(agent);
-  const onCall = useOfficeStore((s) =>
-    Object.values(s.calls).some(
-      (c) => c.endedAt == null && (c.fromAgentId === agent.agentId || c.toAgentIds.includes(agent.agentId)),
-    ),
-  );
+  const allAgents = useOfficeStore((s) => s.agents);
+  const talkingAgentIds = Object.values(allAgents)
+    .filter((candidate) => candidate.activity === "TALKING")
+    .map((candidate) => candidate.agentId);
+  const activeCall = useOfficeStore((s) => Object.values(s.calls).find(
+    (call) => call.endedAt == null && (call.fromAgentId === agent.agentId || call.toAgentIds.includes(agent.agentId)),
+  ));
+  const simTime = useOfficeStore((s) => s.replay?.simTime);
+  const recentRelayCall = useOfficeStore((s) => Object.values(s.calls)
+    .filter((call) => call.endedAt != null && call.fromPhone === "LOUNGE" && call.topic.kind === "NEWS"
+      && (call.fromAgentId === agent.agentId || call.toAgentIds.includes(agent.agentId)))
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]);
+  const relayAge = simTime && recentRelayCall ? Date.parse(simTime) - Date.parse(recentRelayCall.startedAt) : Number.POSITIVE_INFINITY;
+  // Immediate CALL_STARTED/CALL_ENDED relay pairs still get a brief visible handset/patrol walk,
+  // based on that durable backend NEWS call. This does not create or extend a call record.
+  const visibleRelayCall: Call | undefined = recentRelayCall && relayAge >= 0 && relayAge <= 10_000 ? recentRelayCall : undefined;
+  const poseCall = activeCall ?? visibleRelayCall;
+  const onCall = Boolean(poseCall);
 
   useFrame((_frame, delta) => {
     if (!group.current) return;
     // Keep promotion and rookie routes visible after a slow frame; large deltas must not turn
     // several seconds of travel into one jump when WebGL is briefly busy.
     const frameDelta = Math.min(delta, 1 / 30);
-    const [tx, tyFloor, tz] = agentTargetPosition(agent, desksByFloor);
+    const talkTarget = agent.activity === "TALKING" && !poseCall
+      ? loungeChatPosition(agent.agentId, talkingAgentIds)
+      : null;
+    const [tx, tyFloor, tz] = poseCall
+      ? loungeCallPosition(poseCall, agent.agentId) ?? agentTargetPosition(agent, desksByFloor)
+      : talkTarget ?? agentTargetPosition(agent, desksByFloor);
     const resting = agent.activity === "RESTING";
     const working = agent.activity === "WORKING";
-    const ty = tyFloor + (resting ? 0.25 : working ? 0.54 : 0.9);
+    const watchingTv = agent.activity === "WATCHING_TV";
+    const ty = tyFloor + (resting || watchingTv ? 0.25 : working ? 0.54 : 0.9);
     if (!initialized.current) {
       // New rookies walk from the elevator to their assigned desk on first arrival.
       if (rookie) group.current.position.set(ELEVATOR_LOCAL[0], floorY(agent.floor) + 0.9, ELEVATOR_LOCAL[2]);

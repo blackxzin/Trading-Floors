@@ -21,9 +21,14 @@ final class LiveMarket {
 
     private static final int KEPT_BARS = 500;
 
+    record MarketPrice(String symbol, String market, BigDecimal bid, BigDecimal ask, BigDecimal price,
+                       BigDecimal change, String displaySymbol, Instant time, String source, String feed,
+                       String freshness, Long ageSeconds) { }
+
     private final LiveSettings settings;
     private final Map<String, Quote> quotes = new ConcurrentHashMap<>();
     private final Map<String, SymbolSpec> specs = new ConcurrentHashMap<>();
+    private final Map<String, BigDecimal> changes = new ConcurrentHashMap<>();
     private final Map<String, List<Fixtures.Bar>> bars = new ConcurrentHashMap<>();
     private final Map<String, Fixtures.Bar> forming = new ConcurrentHashMap<>();
 
@@ -36,11 +41,46 @@ final class LiveMarket {
         for (String symbol : settings.symbols()) {
             try {
                 broker.symbol(symbol).ifPresent(s -> specs.put(symbol, s));
-                broker.quote(symbol).ifPresent(q -> quotes.put(symbol, q));
+                broker.quote(symbol).ifPresent(q -> {
+                    Quote previous = quotes.put(symbol, q);
+                    if (previous != null && previous.time() != null && q.time() != null
+                            && q.time().isAfter(previous.time()) && previous.bid() != null && previous.ask() != null
+                            && q.bid() != null && q.ask() != null) {
+                        BigDecimal oldMid = previous.bid().add(previous.ask()).divide(BigDecimal.valueOf(2), MathContext.DECIMAL64);
+                        BigDecimal newMid = q.bid().add(q.ask()).divide(BigDecimal.valueOf(2), MathContext.DECIMAL64);
+                        changes.put(symbol, newMid.subtract(oldMid));
+                    }
+                });
             } catch (RuntimeException e) {
-                quotes.remove(symbol);
+                // Preserve last value for display as stale; fresh() still blocks its use for trading.
             }
         }
+    }
+
+    List<MarketPrice> prices(Instant now, String source, boolean verified) {
+        List<MarketPrice> out = new ArrayList<>();
+        for (String symbol : settings.symbols()) {
+            Quote q = quotes.get(symbol);
+            SymbolSpec spec = specs.get(symbol);
+            if (q == null || q.time() == null) {
+                out.add(new MarketPrice(symbol, spec == null ? null : spec.market(), null, null, null,
+                        null, settings.displaySymbols().getOrDefault(symbol, symbol), null, source,
+                        "DELAYED", "UNAVAILABLE", null));
+                continue;
+            }
+            long age = Duration.between(q.time(), now).getSeconds();
+            boolean quoteFresh = age >= 0 && age <= settings.maxQuoteAge().toSeconds()
+                    && q.bid() != null && q.ask() != null && q.bid().signum() > 0
+                    && q.ask().compareTo(q.bid()) >= 0;
+            String freshness = !quoteFresh ? "STALE" : verified ? "FRESH" : "UNVERIFIED";
+            String feed = quoteFresh && verified ? "LIVE" : "DELAYED";
+            BigDecimal mid = q.bid() != null && q.ask() != null && q.ask().compareTo(q.bid()) >= 0
+                    ? q.bid().add(q.ask()).divide(BigDecimal.valueOf(2), MathContext.DECIMAL64) : null;
+            out.add(new MarketPrice(symbol, spec == null ? null : spec.market(), q.bid(), q.ask(), mid,
+                    changes.get(symbol), settings.displaySymbols().getOrDefault(symbol, symbol), q.time(),
+                    source, feed, freshness, age));
+        }
+        return List.copyOf(out);
     }
 
     SymbolSpec spec(String symbol) {
@@ -51,7 +91,8 @@ final class LiveMarket {
         Quote q = symbol == null ? null : quotes.get(symbol);
         if (q == null || q.bid() == null || q.ask() == null || q.time() == null || q.bid().signum() <= 0
                 || q.ask().compareTo(q.bid()) < 0
-                || Duration.between(q.time(), now).abs().compareTo(settings.maxQuoteAge()) > 0) {
+                || q.time().isAfter(now)
+                || Duration.between(q.time(), now).compareTo(settings.maxQuoteAge()) > 0) {
             return null;
         }
         return q;

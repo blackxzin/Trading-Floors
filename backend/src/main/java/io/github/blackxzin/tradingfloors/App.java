@@ -27,7 +27,9 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @SpringBootApplication
 @EnableScheduling
@@ -64,7 +66,7 @@ public class App {
         return new SimulatorBroker(spread, slippage, fee);
     }
 
-    /** Limits and thresholds from {@code trading.rules.*}; there is no HTTP route that changes them. */
+    /** Replay limits use {@code trading.rules.*}; LIVE applies its fixed per-agent allocation from {@code trading.live.*}. */
     @Bean
     @ConfigurationProperties("trading.rules")
     Model.Rules rules() {
@@ -84,6 +86,13 @@ public class App {
     }
 
     private static LiveSettings liveSettings(Environment env) {
+        Map<String, String> displaySymbols = new LinkedHashMap<>();
+        for (String pair : env.getProperty("trading.mt5.symbol-map", "").split(",")) {
+            String[] parts = pair.trim().split("=", 2);
+            if (parts.length == 2 && !parts[0].isBlank() && !parts[1].isBlank()) {
+                displaySymbols.put(parts[0].trim(), parts[1].trim());
+            }
+        }
         return new LiveSettings(
                 List.of(env.getRequiredProperty("trading.live.floors", String[].class)),
                 List.of(env.getRequiredProperty("trading.live.symbols", String[].class)),
@@ -91,6 +100,9 @@ public class App {
                 env.getRequiredProperty("trading.live.max-daily-loss", BigDecimal.class),
                 Duration.ofSeconds(env.getRequiredProperty("trading.live.bar-seconds", Long.class)),
                 Duration.ofSeconds(env.getRequiredProperty("trading.live.unknown-grace-seconds", Long.class)),
-                Duration.ofSeconds(env.getRequiredProperty("trading.live.max-quote-age-seconds", Long.class)));
+                Duration.ofSeconds(env.getRequiredProperty("trading.live.max-quote-age-seconds", Long.class)),
+                displaySymbols,
+                env.getRequiredProperty("trading.live.agent-budget", BigDecimal.class),
+                env.getRequiredProperty("trading.live.max-agent-loss", BigDecimal.class));
     }
 }

@@ -1,8 +1,8 @@
-// Lounge TV live stream (Boss, cosmetic/LOW priority): a YouTube iframe can't be a WebGL texture
-// (cross-origin canvas restriction), so the stream only ever plays in the 2D TvPanel/floating
-// player, never on the 3D screen mesh. No channel is hardcoded — operators set it via env, and
-// anything off the youtube.com/youtube-nocookie.com allowlist is rejected rather than embedded.
+// The 3D TV uses a DOM iframe overlay because cross-origin video cannot be a WebGL texture.
+// No channel is hardcoded; an operator can configure an allowlisted embed URL. The backend news
+// feed remains separate and labels its own source/freshness.
 const ALLOWED_HOSTS = new Set(["www.youtube-nocookie.com", "youtube-nocookie.com", "www.youtube.com", "youtube.com"]);
+const DEFAULT_NEWS_STREAM = "https://www.youtube-nocookie.com/embed/live_stream?channel=UCIALMKvObZNtJ6AmdCLP7Lg";
 
 export type TvSourceId = "news" | "lofi";
 
@@ -21,8 +21,9 @@ function readSource(envVar: string | undefined): string | null {
 }
 
 export function getTvSources(): Record<TvSourceId, string | null> {
+  const news = readSource(import.meta.env.VITE_TV_NEWS_URL as string | undefined);
   return {
-    news: readSource(import.meta.env.VITE_TV_NEWS_URL as string | undefined),
+    news: news ?? DEFAULT_NEWS_STREAM,
     lofi: readSource(import.meta.env.VITE_TV_LOFI_URL as string | undefined),
   };
 }

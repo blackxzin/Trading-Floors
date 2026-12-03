@@ -48,9 +48,13 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 | type | data |
 |---|---|
 | `SESSION_CHANGED` | `{replay: Replay}` (play, pause, passo, velocidade, fim) |
+| `LIVE_CONFIGURATION_APPLIED` | `{rules, agentBudget?, maxAgentLoss?, maxDailyLoss?}`; atualiza limites live sem zerar posições ou sessão |
 | `CLOCK_TICK` | `{replay}`; no máx. 4/s |
 | `PRICE_BAR` | `{symbol, market, time, open, high, low, close, volume?, feed}`; `time` = instante de **fechamento** da barra |
+| `PRICE_QUOTE` | `{symbol, displaySymbol, market, bid?, ask?, price?, change?, time?, source, feed, freshness, ageSeconds?}`; somente leitura, sem ordem |
 | `NEWS_RECEIVED` | `{news: News}` |
+| `NEWS_FEED_STATUS_CHANGED` | `{status, checkedAt, pollIntervalSeconds, sources: [{source, status, checkedAt}]}` |
+| `NOTE_CREATED` | `{noteRef, title, market, knownAt, source}` |
 | `MESSAGE_POSTED` | `{message: Message}` |
 | `CALL_STARTED` | `{callId, fromAgentId, toAgentIds: [string], topic: Ref, fromPhone: "DESK"\|"LOUNGE", at}` (v1.1) |
 | `CALL_ENDED` | `{callId, summary, lines: [{agentId, text}], outcomeRefs: [Ref], at}` (v1.1) |
@@ -71,18 +75,20 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 | `AGENT_PROMOTED` | `{promotionId, fromFloor, toFloor, fromDeskId, toDeskId}` |
 | `AGENT_DEMOTED` | `{demotionId, fromFloor, toFloor, toDeskId?, reason}` (`toFloor` igual a `fromFloor` + estado `REVIEW` se o Lab estiver lotado) |
 | `ROOKIE_JOINED` | `{agent: Agent, promotionId}` |
+| `AGENT_JOINED` | `{agent: Agent, budget: Budget}` (agente live adicionado ao roster existente) |
 | `BROKER_STATUS_CHANGED` | `{broker: BrokerStatus}` |
 | `RECONCILIATION_FINISHED` | `{broker, checked, corrected, unresolved}` |
 | `GLOBAL_PAUSE_CHANGED` | `{paused, reason}` |
+| `DAILY_EQUITY_BASELINE_CHANGED` | `{day, equity, reason}`; informa início/reancoragem por aumento de saldo; o freio também acompanha novos máximos de patrimônio |
 
 ## 4. Objetos
 
 ```
 Agent        {agentId, name, personality, specialty: Market, floor, deskId, state, activity, strategyId?,
-              symbol?, sessionPnl, joinedAt, noteRef}
+              symbol?, displaySymbol?, sessionPnl, joinedAt, noteRef}
 Desk         {deskId, floor, index}                      // LAB: 4 mesas; demais: ver snapshot
 Replay       {sessionId, status: "PAUSED"|"RUNNING"|"FINISHED", simTime, speed, startTime, endTime}
-News         {newsId, headline, summary?, source, url?, publishedAt, updatedAt?, feed, markets: [Market]}
+News         {newsId, headline, summary?, source, url?, publishedAt, updatedAt?, fetchedAt?, feed, markets: [Market]}
 Ref          {kind: "NEWS"|"CHART"|"ORDER"|"HYPOTHESIS"|"BACKTEST"|"NOTE"|"CALL", id}
 Message      {messageId, fromAgentId, toAgentId?, text, refs: [Ref], time}
 Call         {callId, fromAgentId, toAgentIds, topic: Ref, fromPhone, startedAt, endedAt?, summary?,
@@ -120,9 +126,9 @@ confiável**: renderizar só como texto.
 ### Leitura
 | GET | Resposta |
 |---|---|
-| `/snapshot` | `{sessionId, lastSeq, replay, globalPause, account, brokers, desks, agents, portfolios, budgets, hypotheses, news (últimas 50), messages (últimas 50), calls (últimas 50)}` |
+| `/snapshot` | `{sessionId, lastSeq, replay, globalPause, account, brokers, desks, agents, portfolios, budgets, tournament, hypotheses, marketPrices, newsFeed, news (últimas 50), messages (últimas 50), calls (últimas 50)}` |
 | `/agents/{id}` | `{agent, portfolio, budget, budgetHistory, stateHistory, criteria, orders, lastDecision, tests}` (painel do PC) |
-| `/agents/{id}/chart?symbol=` | `{bars, fills: [{fillId, orderId, side, price, volume, fee, time}]}` até `simTime`; `fillId` igual ao de `ORDER_EXECUTED` |
+| `/agents/{id}/chart?symbol=` | `{agent, marketPrice?, bars, fills: [{fillId, orderId, side, price, volume, fee, time}]}` até `simTime`; aceita símbolo canônico ou `displaySymbol`; `fillId` igual ao de `ORDER_EXECUTED` |
 | `/news?before=&limit=` | `{items, nextBefore?}` |
 | `/hypotheses?market=` | `{items}` |
 | `/tests/{id}` , `/orders/{id}`, `/calls/{id}` | objeto |
@@ -147,11 +153,13 @@ idempotência não guarda corpo com credenciais.
 | `/replay/speed` | `{speed}` (1, 2, 5, 10, 60) |
 | `/replay/restart` | `{}` → **nova** `sessionId` (clientes recebem `RESYNC_REQUIRED`) |
 | `/agents/{id}/pause`, `/agents/{id}/resume` | `{reason?}` |
+| `/agents/{id}/hypotheses` | `{title, idea, why, evidence?: [{kind, id}]}`; idempotente por `Idempotency-Key`, só pesquisa/notas; sem campos de risco ou ordem |
+| `/agents/{id}/notes` | `{title, text, evidence?: [{kind, id}]}`; idempotente por `Idempotency-Key`; caminho/autor/mercado/horário vêm do backend |
 | `/trading/pause`, `/trading/resume` | `{reason?}` (pausa global) |
 | `/brokers/{broker}/connect`, `/brokers/{broker}/disconnect` | fase 3 |
 
 Não há voltar no tempo: para rever, reinicia a sessão. Não existe endpoint para o cliente criar ordem,
-promover agente ou mudar regra de risco.
+promover agente ou mudar regra de risco. Notas e hipóteses aceitam apenas texto e referências já conhecidas.
 
 `resume` (por agente ou global) só desfaz a pausa **manual**. Nunca limpa `REVIEW`, `REAL_ACCOUNT` nem
 `ACCOUNT_STATE_UNCERTAIN`.
@@ -197,7 +205,7 @@ Posições abertas são encerradas no fim da rodada. Esse fechamento forçado s�
 **Violação**: `VOLUME_MIN`, `VOLUME_STEP`, ou `AGENT_LIMIT` por margem acima do teto. `GLOBAL_*`, `MARGIN`, pausas e
 "já há posição aberta" não são violação. O critério `RULES` conta todas as violações da sessão.
 
-### Orçamento (por agente, dentro da conta demo única de US$ 1.800)
+### Orçamento por agente
 `Budget {agentId, roundId, limit, effectiveLimit, balance, nextLimit?, maxLoss, lossUsed, marginUsed, approvedStreak}`
 - `balance` começa a rodada igual a `limit`; `effectiveLimit` = `limit` (metade se `CAUTIOUS`, 0 se `REVIEW`/`PAUSED`).
 - `balance` = `limit` + P&L realizado + não realizado − taxas da rodada; `lossUsed` = máx(0, `limit` − `balance`),
@@ -206,15 +214,22 @@ Posições abertas são encerradas no fim da rodada. Esse fechamento forçado s�
   degrau, cabe na conta de US$ 1.800); o **limite global** (`globalLimit`) é o teto de **margem aberta somada**,
   conferido em cada ordem. A soma dos orçamentos pode passar do `globalLimit`; a margem aberta não. Nenhum teto
   individual pode ser maior que o `globalLimit`. O servidor recusa iniciar se a configuração violar isso.
-- `maxLoss` = 30% do `limit`. Atingida: novas ordens recusadas com `MAX_LOSS`.
-- Escada de teto `[25, 35, 50]`. Demo: limite 50, termina com 35 → próximo teto **25**; cada sequência de
+- Replay: `maxLoss` = 30% do `limit`. Atingida: novas ordens recusadas com `MAX_LOSS`.
+- Live Demo: orçamento fixo de US$ 200 por agente e perda máxima de US$ 90 por rodada. O stop é enviado com cada abertura;
+  o backend também recusa novas ordens ao atingir `MAX_LOSS`. Promoção não aumenta essa alocação.
+- O LIVE confere a conta antes de abrir ordens: com 16 mesas reserváveis a equity precisa cobrir pelo menos US$ 3.200;
+  saldo/equity abaixo do necessário aciona pausa global e nenhuma abertura é enviada.
+- O freio global live segue em US$ 60 e fecha posições, medindo a queda desde o início do dia ou o maior patrimônio do
+  dia. Isso reancora o limite após depósito/lucro; por ser menor que US$ 90 por agente, ele para o conjunto antes que
+  um agente alcance sua perda máxima individual no mesmo dia.
+- Replay: escada de teto `[25, 35, 50]`. Um agente com limite 50 que termina com 35 → próximo teto **25**; cada sequência de
   rodadas aprovadas sobe um degrau (25 → 35 → 50).
 - `BUDGET_CHANGED {budget, previousLimit, reasonCode, reason, causeEventId}`; `causeEventId` = evento que causou
   (ordem executada ou `ROUND_FINISHED`). `reasonCode`: `ROUND_LOSS`, `ROUND_APPROVED`, `RULE_VIOLATION`, `DEMOTION`, `PROMOTION_BONUS`.
 
-**Bônus de promoção:** cada promoção soma `rules.promotionBonus` (padrão `100.00`) ao teto do agente, a partir da
+**Bônus de promoção (replay):** cada promoção soma `rules.promotionBonus` (padrão `100.00`) ao teto do agente, a partir da
 rodada seguinte (`BUDGET_CHANGED` com `reasonCode: "PROMOTION_BONUS"`, também em `budgetHistory`; `reason` cita a
-promoção). O valor é cortado para caber no `globalLimit` e na conta de US$ 1.800 (reservando o teto inicial das mesas
+promoção). O valor é cortado para caber no `globalLimit` e no saldo configurado (reservando o teto inicial das mesas
 vazias); sem folga, não há mudança. `Budget` ganha `bonus` (parte do `limit` vinda de promoções): a escada
 25/35/50 vale para `limit - bonus`. O rebaixamento zera o bônus. Uma vez por `promotionId`.
 - `Account` ganha `allocations: [{agentId, limit, marginUsed, exposure}]`.
@@ -283,7 +298,14 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
   corretora, e se ele não cobrir os limites configurados entra pausa travada.
 - Símbolos: agentes e API usam os nomes canônicos; `trading.mt5.symbol-map` traduz para a Exness
   (`BTCUSDm`, `XAUUSDm`, `EURUSDm`, `US500m`; lote mínimo do `US500m` observado: 0.14).
-- `PRICE_BAR` ao vivo usa `feed: "LIVE"`; não há notícias, hipóteses nem testes ao vivo (portanto não há promoção).
+- `PRICE_BAR` ao vivo continua em barras fechadas. `PRICE_QUOTE` e snapshot `marketPrices` são somente leitura. `symbol` é canônico; `displaySymbol` vem do mapa configurado (ex.: `BTCUSDm`). `price` é o meio entre bid/ask e `change` é diferença absoluta para cotação anterior recebida. `source` identifica adaptador; `time` é horário da cotação. `feed: LIVE` exige cotação recente e adaptador externo verificado em conta DEMO reconciliada. `DELAYED` marca cotação velha ou não verificada; `REPLAY` só usa barras conhecidas até `simTime`. Cotação ausente: preço e variação nulos, `freshness: UNAVAILABLE`.
+- `/snapshot.tournament` no replay expõe apenas agentes reais da fixture atual, seu PnL/saldo virtual, uso de risco e os seis critérios atuais de promoção. Até haver dez participantes cadastrados, `status: ROSTER_INCOMPLETE` e `winnerAgentId: null`; o backend não inventa perfis nem seleciona vencedor. `money: VIRTUAL`, `priceFeed: REPLAY`. Em LIVE o torneio fica `DISABLED_LIVE`, lista vazia; cotações LIVE continuam em `marketPrices` separadas e jamais alimentam este torneio. A promoção normal continua sob os mesmos seis critérios.
+- `/agents/{id}/chart` inclui `marketPrice` atual e mantém barras/fills. Os 12 agentes de modo LIVE são três por símbolo configurado (`BTCUSD`, `XAUUSD`, `EURUSD`, `US500`), distribuídos pelos quatro andares. Todos usam o único perfil de estratégia existente, momentum. A ponte única, limites globais e conflito por símbolo permanecem; nenhum limite é elevado.
+- RSS padrão é CoinDesk para CRYPTO; não requer chave e é rotulado `DELAYED`, pois backend consulta a cada 60 s. `TRADING_LIVE_NEWS_FEEDS` aceita `publisher|https-url|MARKET[,MARKET]` separado por `;`; somente HTTPS, sem redirects, com timeout, limite de 256 KiB e XML sem DTD/entidades externas. Notícias incluem URL original, fonte, `publishedAt` e `fetchedAt`; só título e metadados são armazenados. Outros provedores podem exigir API/key/licença; notícia nunca recebe selo LIVE.
+- Hipóteses chegam por `POST /agents/{id}/hypotheses`; exigem `Idempotency-Key`, agente/mercado existentes, até 10 evidências conhecidas, texto simples e caminho gerado pelo backend; emitem `NOTE_CREATED` e `HYPOTHESIS_CREATED`. Sem campos de ordem/risco/andar/caminho.
+- Notas livres chegam por `POST /agents/{id}/notes`, também com `Idempotency-Key`, até 10 evidências conhecidas e caminho/autor/mercado/horário gerados pelo backend. Ambos os POSTs usam o registro idempotente da API: mesma chave + mesma rota/agente/corpo repete a resposta original; reutilizar chave com outro corpo ou destino é rejeitado.
+- Notícia RSS nova é deduplicada. Se alguém estiver realmente em `WATCHING_TV`, gera relay interno único por telefone `LOUNGE`: `CALL_STARTED`, `CALL_ENDED`, `MESSAGE_POSTED` para cada agente fora da TV, com `topic: NEWS`; texto externo é dado não confiável e só manchete limpa, fonte e horário entram no resumo. Sem telefone/contato externo.
+- Escritório ao vivo marca `WORKING`, `RESTING`, `WATCHING_TV` e `TALKING` em ciclos determinísticos de 15 minutos, escalonados por andar; conversa gera mensagem social fixa. Atividade nunca altera estado de risco nem autoriza ordem.
 - Só agentes dos andares em `trading.live.floors` operam na corretora. Padrão: todos os andares, lote mínimo (decisão
   do Lucas para a primeira noite demo; a especificação restringiria a `EXNESS_DEMO,SENIOR`).
 - Pausa global travada pelo backend (conta real, posição desconhecida ou divergente, perda do dia) volta enquanto a

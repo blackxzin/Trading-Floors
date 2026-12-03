@@ -35,6 +35,25 @@ class EngineTest extends EngineTestSupport {
     }
 
     @Test
+    void tournamentSnapshotUsesOnlyFixtureRosterAndExistingVirtualRiskRules() {
+        Engine e = engine();
+        JsonNode snapshot = json(e.snapshot());
+        JsonNode tournament = snapshot.get("tournament");
+        assertEquals("REPLAY", tournament.get("mode").asText());
+        assertEquals("ROSTER_INCOMPLETE", tournament.get("status").asText());
+        assertEquals("VIRTUAL", tournament.get("money").asText());
+        assertEquals("REPLAY", tournament.get("priceFeed").asText());
+        assertEquals(10, tournament.get("targetParticipants").asInt());
+        assertEquals(4, tournament.get("participantCount").asInt());
+        assertEquals(snapshot.get("agents").size(), tournament.get("participants").size());
+        assertTrue(tournament.get("winnerAgentId").isNull());
+        for (JsonNode participant : tournament.get("participants")) {
+            assertEquals(6, participant.get("promotionCriteria").size());
+            assertTrue(snapshot.get("agents").toString().contains(participant.get("agentId").asText()));
+        }
+    }
+
+    @Test
     void fullReplayPromotesOnceAndHiresOneRookie() {
         Engine e = engine();
         assertEquals(4, json(e.snapshot()).get("agents").size());

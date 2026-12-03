@@ -1,4 +1,4 @@
-import type { Agent, Desk, Floor as FloorId } from "../api/types";
+import type { Agent, Call, Desk, Floor as FloorId } from "../api/types";
 
 export const FLOOR_ORDER: { id: FloorId; label: string }[] = [
   { id: "LAB", label: "Laboratório" },
@@ -20,6 +20,11 @@ export const SOFA_LOCAL: [number, number, number] = [2.6, 0, -2.2];
 export const ROOFTOP_SOFA_LOCAL: [number, number, number] = [3.25, 0, -0.9];
 export const ROOFTOP_TV_FRONT_LOCAL: [number, number, number] = [3.25, 0, -1.95];
 export const ROOFTOP_LOUNGE_PHONE_LOCAL: [number, number, number] = [-3.3, 0, 2.6];
+const LOUNGE_CHAT_SPOTS: [number, number, number][] = [
+  [1.75, ROOFTOP_Y, -0.25], [2.7, ROOFTOP_Y, -0.25], [3.65, ROOFTOP_Y, -0.25], [4.6, ROOFTOP_Y, -0.25],
+  [1.75, ROOFTOP_Y, 0.8], [2.7, ROOFTOP_Y, 0.8], [3.65, ROOFTOP_Y, 0.8], [4.6, ROOFTOP_Y, 0.8],
+  [1.75, ROOFTOP_Y, 1.85], [2.7, ROOFTOP_Y, 1.85], [3.65, ROOFTOP_Y, 1.85], [4.6, ROOFTOP_Y, 1.85],
+];
 const BOARD_FRONT_LOCAL: [number, number, number] = [3.6, 0, -2.55];
 
 export function floorY(floor: FloorId): number {
@@ -27,6 +32,14 @@ export function floorY(floor: FloorId): number {
 }
 
 export function deskLocalPosition(deskIndex: number, totalOnFloor: number): [number, number, number] {
+  if (totalOnFloor > 6) {
+    // Dense floor plan for a 12-agent Exness demo cohort: four columns × three rows.
+    const columns = 4;
+    const rowCount = Math.ceil(totalOnFloor / columns);
+    const column = deskIndex % columns;
+    const row = Math.floor(deskIndex / columns);
+    return [-3.3 + column * 2.2, 0, ((rowCount - 1) * 1.8) / 2 - row * 1.8];
+  }
   const startX = -((Math.max(totalOnFloor, 1) - 1) * DESK_SPACING) / 2;
   return [startX + deskIndex * DESK_SPACING, 0, 1];
 }
@@ -36,6 +49,16 @@ export function groupDesksByFloor(desks: Desk[]): Record<FloorId, Desk[]> {
   for (const d of desks) (out[d.floor] ||= []).push(d);
   for (const list of Object.values(out)) list.sort((a, b) => a.index - b.index);
   return out as Record<FloorId, Desk[]>;
+}
+
+export function loungeCallPosition(call: Call, agentId: string): [number, number, number] | null {
+  if (call.fromPhone !== "LOUNGE" || call.fromAgentId !== agentId) return null;
+  return [ROOFTOP_LOUNGE_PHONE_LOCAL[0], ROOFTOP_Y, ROOFTOP_LOUNGE_PHONE_LOCAL[2]];
+}
+
+export function loungeChatPosition(agentId: string, talkingAgentIds: string[]): [number, number, number] | null {
+  const index = talkingAgentIds.indexOf(agentId);
+  return index < 0 ? null : LOUNGE_CHAT_SPOTS[index % LOUNGE_CHAT_SPOTS.length];
 }
 
 // Where an agent's avatar should be right now: its own desk, or the elevator shaft on its

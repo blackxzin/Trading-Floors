@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.blackxzin.tradingfloors.engine.Engine;
 import io.github.blackxzin.tradingfloors.engine.InvalidRequest;
 import io.github.blackxzin.tradingfloors.engine.Store;
+import io.github.blackxzin.tradingfloors.engine.Model;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -146,6 +147,69 @@ public class ApiController {
                 throw new NotFound();
             }
         });
+    }
+
+    /** Agent research only: backend owns identity, market, timestamp, note path and all trading risk fields. */
+    @PostMapping(value = "/agents/{id}/hypotheses", consumes = JSON_TYPE)
+    ResponseEntity<String> hypothesis(@PathVariable String id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, HttpServletRequest request)
+            throws IOException {
+        return command(key, request, in -> {
+            rejectUnknown(in, java.util.Set.of("title", "idea", "why", "evidence"));
+            String title = requiredText(in, "title", 160);
+            String idea = requiredText(in, "idea", 3000);
+            String why = requiredText(in, "why", 2000);
+            engine.createHypothesis(id, title, idea, why, evidence(in));
+        });
+    }
+
+    /** General agent note with a server-generated path; still uses local-only host, body cap and idempotency. */
+    @PostMapping(value = "/agents/{id}/notes", consumes = JSON_TYPE)
+    ResponseEntity<String> note(@PathVariable String id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, HttpServletRequest request)
+            throws IOException {
+        return command(key, request, in -> {
+            rejectUnknown(in, java.util.Set.of("title", "text", "evidence"));
+            engine.createAgentNote(id, requiredText(in, "title", 160), requiredText(in, "text", 4000), evidence(in));
+        });
+    }
+
+    private static void rejectUnknown(JsonNode in, java.util.Set<String> allowed) {
+        var names = in.fieldNames();
+        while (names.hasNext()) {
+            if (!allowed.contains(names.next())) {
+                throw new InvalidRequest("Campo desconhecido no pedido.");
+            }
+        }
+    }
+
+    private static java.util.List<Model.Ref> evidence(JsonNode in) {
+        JsonNode evidenceNode = in.get("evidence");
+        if (evidenceNode != null && !evidenceNode.isArray()) {
+            throw new InvalidRequest("evidence deve ser uma lista.");
+        }
+        java.util.List<Model.Ref> evidence = new java.util.ArrayList<>();
+        if (evidenceNode != null) {
+            if (evidenceNode.size() > 10) {
+                throw new InvalidRequest("No máximo 10 evidências.");
+            }
+            for (JsonNode item : evidenceNode) {
+                if (!item.isObject() || item.size() != 2 || !item.path("kind").isTextual()
+                        || !item.path("id").isTextual()) {
+                    throw new InvalidRequest("Cada evidência exige kind e id.");
+                }
+                evidence.add(new Model.Ref(item.path("kind").asText(), item.path("id").asText()));
+            }
+        }
+        return evidence;
+    }
+
+    private static String requiredText(JsonNode in, String name, int max) {
+        JsonNode value = in.get(name);
+        if (value == null || !value.isTextual() || value.asText().isBlank() || value.asText().length() > max) {
+            throw new InvalidRequest("Campo textual inválido: " + name);
+        }
+        return value.asText();
     }
 
     @PostMapping(value = "/trading/{command}", consumes = JSON_TYPE)

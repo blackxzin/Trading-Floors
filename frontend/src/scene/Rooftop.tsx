@@ -1,9 +1,10 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Text } from "@react-three/drei";
+import { Html, Text } from "@react-three/drei";
 import type * as THREE from "three";
 import { useOfficeStore } from "../store/officeStore";
 import { ROOFTOP_LOUNGE_PHONE_LOCAL } from "./layout";
+import { buildEmbedSrc, getTvSources, TV_SOURCE_LABEL, type TvSourceId } from "../config/tv";
 
 // Rooftop terrace (Boss's art direction): pool, string lights, potted trees, a white sofa and sun
 // loungers, a wall TV, glass railing. layout.ts's agentTargetPosition now sends every agent's
@@ -13,17 +14,30 @@ export function Rooftop({
   y,
   onOpenTv,
   onOpenCall,
+  tvSource,
+  tvAutoplayMuted,
 }: {
   y: number;
   onOpenTv: () => void;
   onOpenCall?: (callId?: string) => void;
+  tvSource: TvSourceId | null;
+  tvAutoplayMuted: boolean;
 }) {
   const water = useRef<THREE.Mesh>(null);
   const waterTint = useRef<THREE.Mesh>(null);
   const ripples = useRef<THREE.Mesh[]>([]);
-  const headline = useOfficeStore((s) => s.news[0]?.headline);
+  const latestNews = useOfficeStore((s) => s.news[0]);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(timer); }, []);
   const calls = useOfficeStore((s) => s.calls);
   const activeLoungeCallId = Object.values(calls).find((c) => c.fromPhone === "LOUNGE" && c.endedAt == null)?.callId;
+  const fetchedAtMs = latestNews?.fetchedAt ? Date.parse(latestNews.fetchedAt) : NaN;
+  const newsAgeSeconds = Number.isFinite(fetchedAtMs) ? Math.max(0, Math.floor((now - fetchedAtMs) / 1000)) : null;
+  const newsStatus = !latestNews ? "NO NEWS" : latestNews.feed === "REPLAY" ? "REPLAY"
+    : latestNews.feed === "DELAYED" ? "DELAYED"
+      : newsAgeSeconds == null ? "UNVERIFIED" : newsAgeSeconds > 300 ? "STALE" : "LIVE";
+  const sources = getTvSources();
+  const embedUrl = tvSource ? sources[tvSource] : null;
 
   useFrame((frame) => {
     if (!water.current) return;
@@ -164,17 +178,39 @@ export function Rooftop({
       >
         <mesh castShadow><boxGeometry args={[1.5, 0.92, 0.1]} /><meshStandardMaterial color="#14181d" metalness={0.4} roughness={0.3} /></mesh>
         <mesh position={[0, 0, 0.07]}><planeGeometry args={[1.3, 0.72]} /><meshStandardMaterial color="#0e2733" emissive="#1b7594" emissiveIntensity={0.4} /></mesh>
-        {/* Static "LIVE" badge: the YouTube stream itself can't render as a WebGL texture
-            (cross-origin canvas), so it only plays in the 2D TvPanel/floating player. */}
-        <mesh position={[-0.52, 0.28, 0.076]}><circleGeometry args={[0.035, 16]} /><meshStandardMaterial color="#ff3b3b" emissive="#ff3b3b" emissiveIntensity={0.9} /></mesh>
-        <Text position={[-0.4, 0.28, 0.076]} fontSize={0.065} anchorX="left" anchorY="middle" color="#ffd0d0">
-          LIVE
+        {embedUrl && (
+          <Html transform center distanceFactor={8} position={[0, 0, 0.085]} zIndexRange={[20, 0]}>
+            <div className="physical-tv-embed" aria-label={`TV video embed, ${TV_SOURCE_LABEL[tvSource!]}`}>
+              <iframe
+                title={`Physical lounge TV · ${TV_SOURCE_LABEL[tvSource!]}`}
+                src={buildEmbedSrc(embedUrl, tvAutoplayMuted)}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+              <div className="physical-tv-ticker">
+                <span>{latestNews ? `${newsStatus} · ${latestNews.headline}` : "NO BACKEND HEADLINES"}</span>
+                <small>{latestNews ? `${latestNews.source} · ${latestNews.fetchedAt ? new Date(latestNews.fetchedAt).toLocaleString() : "fetch time unavailable"}` : "news source unavailable"}</small>
+                <button type="button" onClick={(event) => { event.stopPropagation(); onOpenTv(); }}>TV controls</button>
+              </div>
+            </div>
+          </Html>
+        )}
+        {/* Stream stays in the accessible HTML panel; this physical screen shows backend news only. */}
+        <mesh position={[-0.52, 0.28, 0.076]}><circleGeometry args={[0.035, 16]} /><meshStandardMaterial color={newsStatus === "LIVE" ? "#55df99" : "#edbd65"} emissive={newsStatus === "LIVE" ? "#55df99" : "#edbd65"} emissiveIntensity={0.7} /></mesh>
+        <Text raycast={() => null} position={[-0.4, 0.28, 0.076]} fontSize={0.065} anchorX="left" anchorY="middle" color="#ffd0d0">
+          {newsStatus}
         </Text>
-        <Text position={[0, 0.12, 0.075]} fontSize={0.065} maxWidth={1.1} anchorX="center" anchorY="middle" color="#eaf7ff">
-          {headline || "Market TV"}
+        <Text raycast={() => null} position={[0, 0.1, 0.075]} fontSize={0.065} maxWidth={1.1} anchorX="center" anchorY="middle" color="#eaf7ff">
+          {latestNews?.headline || "News unavailable"}
         </Text>
-        <Text position={[0, -0.3, 0.06]} fontSize={0.09} anchorX="center" anchorY="middle" color="#e8f5ff">
-          ROOFTOP LOUNGE
+        <Text raycast={() => null} position={[0, -0.2, 0.075]} fontSize={0.045} maxWidth={1.2} anchorX="center" anchorY="middle" color="#c7e1ea">
+          {latestNews ? `${latestNews.source} · published ${new Date(latestNews.publishedAt).toLocaleString()} · fetched ${latestNews.fetchedAt ? new Date(latestNews.fetchedAt).toLocaleString() : "time unavailable"} · ${newsAgeSeconds == null ? "freshness unverified" : `${newsAgeSeconds}s old`}` : "no backend source or timestamp"}
+        </Text>
+        <Text raycast={() => null} position={[0, -0.31, 0.075]} fontSize={0.042} maxWidth={1.2} anchorX="center" anchorY="middle" color="#d9c98e">
+          {embedUrl ? `VIDEO STATUS UNKNOWN · NEWS TICKER BELOW` : "VIDEO UNAVAILABLE · set allowlisted VITE_TV_NEWS_URL"}
+        </Text>
+        <Text raycast={() => null} position={[0, -0.32, 0.075]} fontSize={0.04} anchorX="center" anchorY="middle" color="#e8f5ff">
+          NEWS · ROOFTOP LOUNGE
         </Text>
       </group>
 

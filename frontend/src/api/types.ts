@@ -52,8 +52,40 @@ export interface News {
   url?: string;
   publishedAt: string;
   updatedAt?: string;
+  fetchedAt?: string | null;
   feed: Feed;
   markets: Market[];
+}
+
+export interface MarketPrice {
+  symbol: string;
+  displaySymbol?: string;
+  market?: string | null;
+  bid: string | null;
+  ask: string | null;
+  price: string | null;
+  change: string | null;
+  time: string | null;
+  source: string;
+  feed: Feed;
+  freshness: "FRESH" | "STALE" | "UNAVAILABLE" | "UNVERIFIED" | "KNOWN" | string;
+  ageSeconds: number | null;
+}
+
+export interface AgentNoteMetadata {
+  noteRef: string;
+  title: string;
+  market: Market;
+  knownAt: string;
+  source: string;
+  agentId?: string | null;
+}
+
+export interface NewsFeedStatus {
+  status: "OK" | "DELAYED" | "UNAVAILABLE" | "NOT_CONFIGURED" | string;
+  checkedAt: string;
+  pollIntervalSeconds: number;
+  sources: { source: string; status: string; checkedAt: string }[];
 }
 
 export interface Ref {
@@ -218,7 +250,8 @@ export type ReasonCode =
   | "REVIEW_DONE"
   | "STREAK"
   | "MANUAL_PAUSE"
-  | "MANUAL_RESUME";
+  | "MANUAL_RESUME"
+  | "LIVE_BUDGET_CONFIG";
 
 export interface BudgetHistoryEntry {
   time: string;
@@ -270,6 +303,9 @@ export interface Snapshot {
   mode?: "REPLAY" | "LIVE";
   haltReason?: string | null;
   account: Account;
+  marketPrices?: MarketPrice[];
+  newsFeed?: NewsFeedStatus;
+  notes?: AgentNoteMetadata[];
   round: Round;
   rules: Rules;
   brokers: BrokerStatus[];
@@ -284,12 +320,15 @@ export interface Snapshot {
 }
 
 export interface ChartBar {
+  symbol?: string;
+  market?: string;
   time: string;
   open: string;
   high: string;
   low: string;
   close: string;
   volume?: string;
+  feed?: Feed;
 }
 
 // The contract names this `fills` with {fillId, price, volume, fee, time}, but the running
@@ -299,6 +338,7 @@ export interface ChartBar {
 export type RawFill = Record<string, unknown>;
 
 export interface AgentChart {
+  marketPrice?: MarketPrice | null;
   bars: ChartBar[];
   fills: RawFill[];
 }

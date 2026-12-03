@@ -90,8 +90,8 @@ describe("PcPanel", () => {
     vi.mocked(api.agent).mockResolvedValue(detail());
     render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("Bia")).toBeInTheDocument());
-    expect(screen.getByText(/CRYPTO/)).toBeInTheDocument();
-    expect(screen.getByText(/\b0\.00\b/)).toBeInTheDocument(); // session P&L; "50.00" (the budget limit) must not match
+    expect(screen.getByText(/CRYPTO · session P&L/)).toBeInTheDocument();
+    expect(screen.getByText(/session P&L/)).toHaveTextContent("session P&L 0.00"); // budget values are separate
     expect(screen.getByText(/normal/)).toBeInTheDocument();
     expect(screen.getByText(/approved test and uptrend/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "promotion criteria checklist" })).toHaveTextContent("pending · trades: 0 / 3");
@@ -138,7 +138,7 @@ describe("PcPanel", () => {
     });
     const { container } = render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
     await waitFor(() => expect(api.agentChart).toHaveBeenCalledWith("agt_crypto", "BTCUSD"));
-    await waitFor(() => expect(container.querySelector(".panel-sparkline")?.textContent).toContain("42000.00"));
+    await waitFor(() => expect(screen.getByText(/Last closed bar · BTCUSD 42000\.00/)).toBeInTheDocument());
     expect(screen.getByText(/fee 0\.42/)).toBeInTheDocument();
     expect(screen.getByText(/total fees: 0\.42/)).toBeInTheDocument();
   });
@@ -176,7 +176,7 @@ describe("PcPanel", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "retry" }));
     await waitFor(() => expect(api.agentChart).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByText(/42000\.00/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Last closed bar · BTCUSD 42000\.00/)).toBeInTheDocument());
   });
 
   it("is a labeled, focused dialog that closes on Escape and restores focus to the opener", async () => {

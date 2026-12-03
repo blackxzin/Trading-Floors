@@ -26,7 +26,7 @@ public final class Fixtures {
     }
 
     public record News(String newsId, String headline, String summary, String source, String url,
-                       Instant publishedAt, Instant updatedAt, String feed, List<String> markets) {
+                       Instant publishedAt, Instant updatedAt, Instant fetchedAt, String feed, List<String> markets) {
     }
 
     private record Update(Instant updatedAt, String headline, String summary) {
@@ -141,7 +141,7 @@ public final class Fixtures {
         boolean updated = n.update() != null && !n.update().updatedAt().isAfter(now);
         return new News(n.newsId(), updated ? n.update().headline() : n.headline(),
                 updated ? n.update().summary() : n.summary(), n.source(), n.url(), n.publishedAt(),
-                updated ? n.update().updatedAt() : null, "REPLAY", n.markets());
+                updated ? n.update().updatedAt() : null, null, "REPLAY", n.markets());
     }
 
     /** Headlines published up to {@code now}, newest first, each as it read at that time. */

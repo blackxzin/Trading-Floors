@@ -12,6 +12,8 @@ import { ElevatorShaft } from "./ElevatorShaft";
 import { Dashboard } from "./Dashboard";
 import { FloorRail } from "./FloorRail";
 import { CallOverlay } from "./CallOverlay";
+import { MaxPatrol } from "./MaxPatrol";
+import type { TvSourceId } from "../config/tv";
 
 // Visual-only ground floor below the trading floors (no agents/desks): Boss's art direction adds
 // a lobby/reception below floor 0 while the agent-occupied floors (layout.ts's FLOOR_ORDER) stay
@@ -21,6 +23,8 @@ const LOBBY_Y = -FLOOR_HEIGHT;
 export function Office({
   onOpenPc,
   onOpenTv,
+  tvSource,
+  tvAutoplayMuted,
   onOpenBoard,
   onOpenCall,
   floorIndex,
@@ -28,6 +32,8 @@ export function Office({
 }: {
   onOpenPc: (agentId: string) => void;
   onOpenTv: () => void;
+  tvSource: TvSourceId | null;
+  tvAutoplayMuted: boolean;
   onOpenBoard: () => void;
   onOpenCall?: (callId?: string) => void;
   floorIndex: number;
@@ -56,6 +62,7 @@ export function Office({
       <TowerShell baseY={LOBBY_Y} topY={ROOFTOP_Y} />
       <CityGround y={LOBBY_Y} />
       <Lobby y={LOBBY_Y} />
+      <MaxPatrol y={LOBBY_Y} />
       <ElevatorShaft topY={ROOFTOP_Y} />
       <FloorRail floorIndex={floorIndex} onSelectFloor={onSelectFloor} agentsByFloor={agentsByFloor} />
       {FLOOR_ORDER.map((floor, i) => (
@@ -79,7 +86,7 @@ export function Office({
           <Dashboard y={i * FLOOR_HEIGHT} agents={agentsByFloor[floor.id] || []} />
         </group>
       ))}
-      <Rooftop y={ROOFTOP_Y} onOpenTv={onOpenTv} onOpenCall={onOpenCall} />
+      <Rooftop y={ROOFTOP_Y} onOpenTv={onOpenTv} tvSource={tvSource} tvAutoplayMuted={tvAutoplayMuted} onOpenCall={onOpenCall} />
       {agentList.map((agent) => (
         <AgentAvatar key={agent.agentId} agent={agent} desksByFloor={desksByFloor} onClick={onOpenPc} />
       ))}

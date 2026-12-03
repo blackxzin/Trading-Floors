@@ -15,12 +15,13 @@ export function ChatPanel({
 }) {
   const messages = useOfficeStore((s) => s.messages);
   const agents = useOfficeStore((s) => s.agents);
+  const mode = useOfficeStore((s) => s.mode);
   const items = messages.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
 
   return (
     <Panel label="agent chat" onClose={onClose}>
       <b className="panel-title">Agent chat</b>
-      <p><small>Read-only replay messages · evidence links open known local records</small></p>
+      <p><small>Read-only {mode === "LIVE" ? "live session" : "replay"} messages · evidence links open known records</small></p>
       <ol className="panel-list chat-list" aria-label="agent messages">
         {items.map((message, index) => {
           const author = typeof message.fromAgentId === "string"

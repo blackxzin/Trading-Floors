@@ -7,6 +7,9 @@ import type {
   Desk,
   Hypothesis,
   Message,
+  MarketPrice,
+  NewsFeedStatus,
+  AgentNoteMetadata,
   News,
   Portfolio,
   ReasonCode,
@@ -34,6 +37,9 @@ export interface OfficeData {
   // cause lasts. No dedicated event documented yet, so it only moves on a new snapshot/resync.
   haltReason: string | null;
   account: Account | null;
+  marketPrices: Record<string, MarketPrice>;
+  newsFeed: NewsFeedStatus | null;
+  notes: Record<string, AgentNoteMetadata>;
   round: Round | null;
   rules: Rules | null;
   portfolios: Record<string, Portfolio>;
@@ -60,6 +66,9 @@ export function emptyOfficeData(): OfficeData {
     mode: "REPLAY",
     haltReason: null,
     account: null,
+    marketPrices: {},
+    newsFeed: null,
+    notes: {},
     round: null,
     rules: null,
     portfolios: {},
@@ -83,6 +92,9 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     mode: snap.mode ?? "REPLAY",
     haltReason: snap.haltReason ?? null,
     account: snap.account,
+    marketPrices: byId(snap.marketPrices ?? [], (price) => price.symbol),
+    newsFeed: snap.newsFeed ?? null,
+    notes: byId(snap.notes ?? [], (note) => note.noteRef),
     round: snap.round,
     rules: snap.rules,
     portfolios: byId(snap.portfolios, (p) => p.agentId),
@@ -119,12 +131,22 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
     case "SESSION_CHANGED":
     case "CLOCK_TICK":
       return data.replay ? { ...state, replay: data.replay as Replay } : state;
+    case "LIVE_CONFIGURATION_APPLIED":
+      return data.rules ? { ...state, rules: data.rules as Rules } : state;
     case "NEWS_RECEIVED":
-      return data.news ? { ...state, news: [data.news as News, ...state.news].slice(0, MAX_FEED) } : state;
-    case "MESSAGE_POSTED":
-      return data.message
-        ? { ...state, messages: [data.message as Message, ...state.messages].slice(0, MAX_FEED) }
-        : state;
+      if (!data.news) return state;
+      {
+        const news = data.news as News;
+        return { ...state, news: [news, ...state.news.filter((item) => item.newsId !== news.newsId)].slice(0, MAX_FEED) };
+      }
+    case "NEWS_FEED_STATUS_CHANGED":
+      return { ...state, newsFeed: data as unknown as NewsFeedStatus };
+    case "MESSAGE_POSTED": {
+      if (!data.message) return state;
+      const message = data.message as Message;
+      if (state.messages.some((item) => item.messageId === message.messageId)) return state;
+      return { ...state, messages: [message, ...state.messages].slice(0, MAX_FEED) };
+    }
     case "HYPOTHESIS_CREATED":
     case "HYPOTHESIS_UPDATED": {
       if (!data.hypothesis) return state;
@@ -138,6 +160,42 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
         ...(data.account ? { account: data.account as Account } : {}),
         ...(portfolio ? { portfolios: { ...state.portfolios, [portfolio.agentId]: portfolio } } : {}),
       };
+    }
+    case "PRICE_QUOTE": {
+      const quote = data as unknown as MarketPrice;
+      if (!quote.symbol) return state;
+      return { ...state, marketPrices: { ...state.marketPrices, [quote.symbol]: quote } };
+    }
+    case "PRICE_BAR": {
+      const bar = data as unknown as { symbol?: string; market?: string; time?: string; close?: string; feed?: MarketPrice["feed"] };
+      if (!bar.symbol || !bar.close || !bar.time) return state;
+      const prior = state.marketPrices[bar.symbol];
+      const previousPrice = prior?.price == null ? null : Number(prior.price);
+      const currentPrice = Number(bar.close);
+      const change = previousPrice != null && Number.isFinite(previousPrice) && Number.isFinite(currentPrice)
+        ? String(currentPrice - previousPrice)
+        : prior?.change ?? null;
+      const replay = bar.feed === "REPLAY";
+      const quote: MarketPrice = {
+        symbol: bar.symbol,
+        displaySymbol: prior?.displaySymbol ?? bar.symbol,
+        market: bar.market ?? prior?.market ?? null,
+        bid: null,
+        ask: null,
+        price: bar.close,
+        change,
+        time: bar.time,
+        source: prior?.source ?? (replay ? "fixtures/v1" : "backend bar"),
+        feed: bar.feed ?? prior?.feed ?? "DELAYED",
+        freshness: replay ? "KNOWN" : "DELAYED",
+        ageSeconds: null,
+      };
+      return { ...state, marketPrices: { ...state.marketPrices, [bar.symbol]: quote } };
+    }
+    case "NOTE_CREATED": {
+      const note = data as unknown as AgentNoteMetadata;
+      if (!note.noteRef || !note.title || !note.market || !note.knownAt || !note.source) return state;
+      return { ...state, notes: { ...state.notes, [note.noteRef]: { ...note, agentId: evt.agentId } } };
     }
     case "BUDGET_CHANGED": {
       if (!data.budget) return state;
@@ -175,6 +233,16 @@ export function reduceEvent(state: OfficeData, evt: WsEnvelope): OfficeData {
       if (!data.agent) return state;
       const a = data.agent as Agent;
       return { ...state, agents: { ...state.agents, [a.agentId]: a } };
+    }
+    case "AGENT_JOINED": {
+      if (!data.agent) return state;
+      const agent = data.agent as Agent;
+      const budget = data.budget as Budget | undefined;
+      return {
+        ...state,
+        agents: { ...state.agents, [agent.agentId]: agent },
+        budgets: budget ? { ...state.budgets, [budget.agentId]: budget } : state.budgets,
+      };
     }
     case "BROKER_STATUS_CHANGED": {
       if (!data.broker) return state;

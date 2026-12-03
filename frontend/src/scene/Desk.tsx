@@ -1,5 +1,26 @@
 import { Text } from "@react-three/drei";
 import type { Agent } from "../api/types";
+import { useOfficeStore } from "../store/officeStore";
+import { useEffect, useState } from "react";
+import { quoteAgeSeconds, quoteDisplayState } from "../api/quoteStatus";
+
+function DeskMarketValue({ agent }: { agent: Agent }) {
+  const quote = useOfficeStore((s) => agent.symbol ? s.marketPrices[agent.symbol] : undefined);
+  const mode = useOfficeStore((s) => s.mode);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(timer); }, []);
+  const status = quoteDisplayState(quote, mode, now);
+  const price = quote?.price ?? "—";
+  const change = quote?.change ? ` · Δ ${quote.change}` : "";
+  const time = quote?.time ? new Date(quote.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "time unavailable";
+  const ageSeconds = quoteAgeSeconds(quote, mode, now);
+  const age = ageSeconds == null ? "age n/a" : `${ageSeconds}s old`;
+  const label = quote
+    ? `${quote.displaySymbol ?? quote.symbol} ${price}${change}\n${quote.feed} · ${status} · ${time} · ${age} · ${quote.source}`
+    : `${agent.symbol ?? agent.specialty}\nprice unavailable from backend`;
+  const color = status === "LIVE" || status === "REPLAY" ? "#a6f0cf" : "#ffc88a";
+  return <Text raycast={() => null} position={[0.45, 0.65, -0.195]} fontSize={0.04} maxWidth={0.64} anchorX="center" anchorY="middle" textAlign="center" color={color} outlineColor="#07100e" outlineWidth={0.004}>{label}</Text>;
+}
 
 const STATE_LABEL: Record<Agent["state"], string> = {
   NORMAL: "normal",
@@ -74,6 +95,7 @@ export function Desk({
         <planeGeometry args={[0.68, 0.38]} />
         <meshStandardMaterial color="#101d24" emissive={agent ? (pnl >= 0 ? "#12583f" : "#651e29") : "#183b66"} emissiveIntensity={0.9} roughness={0.38} />
       </mesh>
+      {agent && <DeskMarketValue agent={agent} />}
       {/* Desk phone (Boss's rooftop/phone task): a call rooted here is answered in place, no walk
           needed. Click opens that agent's active call, if any (wired by Floor.tsx/the caller). */}
       <group

@@ -33,6 +33,17 @@ public final class Model {
         /** Added to an agent's cap by each promotion; lost on demotion. Zero turns it off. */
         public BigDecimal promotionBonus = new BigDecimal("100.00");
 
+        public void setLiveAgentRisk(BigDecimal agentBudget, BigDecimal maxAgentLoss) {
+            if (agentBudget == null || agentBudget.signum() <= 0 || maxAgentLoss == null
+                    || maxAgentLoss.signum() <= 0 || maxAgentLoss.compareTo(agentBudget) > 0) {
+                throw new IllegalStateException("Invalid live agent risk limits");
+            }
+            initialLimit = agentBudget;
+            maxLossPct = maxAgentLoss.divide(agentBudget, 8, java.math.RoundingMode.HALF_UP);
+            ladder = List.of(agentBudget);
+            promotionBonus = BigDecimal.ZERO;
+        }
+
         public BigDecimal getPromotionBonus() {
             return promotionBonus;
         }
@@ -137,9 +148,9 @@ public final class Model {
             this.demotionFailedRounds = demotionFailedRounds;
         }
 
-        /** Fails at start-up on settings that would weaken the limits. */
-        void validate(BigDecimal account, int seats) {
-            boolean ok = initialLimit.signum() > 0 && globalLimit.signum() > 0 && globalLimit.compareTo(account) <= 0
+        /** Validates the configured risk rules without assuming the eventual live-account balance. */
+        void validateConfiguration() {
+            boolean ok = initialLimit.signum() > 0 && globalLimit.signum() > 0
                     && roundSteps > 0 && minTrades >= 1 && consistency >= 1 && confidentStreak >= 1
                     && demotionFailedRounds >= 1 && maxDrawdown.signum() >= 0 && !ladder.isEmpty() && ladder.get(0).signum() > 0 && fraction(maxLossPct)
                     && fraction(lossPct) && fraction(cautiousFactor) && promotionBonus.signum() >= 0;
@@ -148,11 +159,20 @@ public final class Model {
             }
             if (ok) {
                 BigDecimal top = initialLimit.max(ladder.get(ladder.size() - 1));
-                // allocations (all seats at the top limit) fit the account; no single cap exceeds the exposure cap,
-                // and the aggregate margin is held under globalLimit by Risk.check on every order
-                ok = top.multiply(BigDecimal.valueOf(seats)).compareTo(account) <= 0 && top.compareTo(globalLimit) <= 0;
+                ok = top.compareTo(globalLimit) <= 0;
             }
             if (!ok) {
+                throw new IllegalStateException("Invalid trading rules");
+            }
+        }
+
+        /** Fails when allocations do not fit the account or any cap exceeds the open-margin ceiling. */
+        void validate(BigDecimal account, int seats) {
+            validateConfiguration();
+            BigDecimal top = initialLimit.max(ladder.get(ladder.size() - 1));
+            // Allocations (all seats at the top limit) fit the account; aggregate margin remains under globalLimit.
+            if (account == null || account.signum() <= 0 || globalLimit.compareTo(account) > 0
+                    || top.multiply(BigDecimal.valueOf(seats)).compareTo(account) > 0) {
                 throw new IllegalStateException("Invalid trading rules");
             }
         }
@@ -197,6 +217,10 @@ public final class Model {
         public Map<String, Portfolio> portfolios = new LinkedHashMap<>();
         public Map<String, Budget> budgets = new LinkedHashMap<>();
         public List<Order> orders = new ArrayList<>();
+        public List<Fixtures.News> liveNews = new ArrayList<>();
+        public Map<String, Object> newsFeed = new LinkedHashMap<>();
+        public List<String> relayedNewsIds = new ArrayList<>();
+        public List<String> pendingNewsRelayIds = new ArrayList<>();
         public List<Hypothesis> hypotheses = new ArrayList<>();
         public List<TestRun> tests = new ArrayList<>();
         public List<Message> messages = new ArrayList<>();
@@ -239,6 +263,7 @@ public final class Model {
         public String activity = "WORKING";
         public String strategyId;
         public String symbol;
+        public String displaySymbol;
         public BigDecimal sessionPnl = new BigDecimal("0.00");
         public Instant joinedAt;
         public String noteRef;

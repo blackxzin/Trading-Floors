@@ -37,13 +37,16 @@ describe("TvPanel", () => {
     await waitFor(() => expect(screen.getByRole("dialog", { name: "TV" })).toHaveFocus());
   });
 
-  it("live tab: a source with no configured/allowlisted URL is disabled, not embedded", async () => {
+  it("live tab: an untrusted override falls back to the configured safe news stream", async () => {
     vi.mocked(api.news).mockResolvedValue({ items: [] });
     import.meta.env.VITE_TV_NEWS_URL = "https://evil.example.com/embed/x";
     render(<TvPanel onPinFloating={vi.fn()} onClose={vi.fn()} />);
     await userEvent.click(screen.getByRole("tab", { name: "live stream" }));
-    expect(screen.getByRole("button", { name: /24h news/ })).toBeDisabled();
-    expect(document.querySelector("iframe")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /24h news/ }));
+    expect(document.querySelector("iframe")).toHaveAttribute(
+      "src",
+      expect.stringContaining("youtube-nocookie.com/embed/live_stream?channel=UCIALMKvObZNtJ6AmdCLP7Lg"),
+    );
   });
 
   it("live tab: an allowlisted source renders the iframe and can be pinned", async () => {

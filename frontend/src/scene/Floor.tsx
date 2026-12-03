@@ -2,6 +2,9 @@ import { Text } from "@react-three/drei";
 import { Desk } from "./Desk";
 import { deskLocalPosition, ELEVATOR_LOCAL, BOARD_LOCAL } from "./layout";
 import type { Agent, Desk as DeskT } from "../api/types";
+import { useOfficeStore } from "../store/officeStore";
+import { useEffect, useState } from "react";
+import { quoteAgeSeconds, quoteDisplayState } from "../api/quoteStatus";
 
 const LEVEL_STYLE: Record<string, { floor: string; trim: string; glow: string }> = {
   Laboratório: { floor: "#89765e", trim: "#b79054", glow: "#ffd28a" },
@@ -10,10 +13,9 @@ const LEVEL_STYLE: Record<string, { floor: string; trim: string; glow: string }>
   "Mesa sênior": { floor: "#89735d", trim: "#b79054", glow: "#f1bf86" },
 };
 
-const MARKET_BOARDS = [
-  { label: "CRYPTO", color: "#30bfc7" }, { label: "GOLD", color: "#d9ad51" },
-  { label: "SILVER", color: "#abb8c7" }, { label: "FOREX", color: "#63b987" },
-  { label: "STOCKS", color: "#ad8be0" }, { label: "INDICES", color: "#7996ee" },
+const WALL_SYMBOLS = [
+  { key: "BTCUSD", label: "BTCUSDm" }, { key: "XAUUSD", label: "XAUUSDm" },
+  { key: "EURUSD", label: "EURUSDm" }, { key: "US500", label: "US500m" },
 ];
 
 // One office floor: a slab, the floor's real desks (from GET /snapshot), and clickable blocks for
@@ -40,6 +42,13 @@ export function Floor({
   onSelectFloor: () => void;
 }) {
   const style = LEVEL_STYLE[label] || LEVEL_STYLE.Laboratório;
+  const marketPrices = useOfficeStore((s) => s.marketPrices);
+  const mode = useOfficeStore((s) => s.mode);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(timer); }, []);
+  const hypotheses = useOfficeStore((s) => Object.values(s.hypotheses).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  const agents = useOfficeStore((s) => s.agents);
+  const latestHypothesis = hypotheses[0];
   return (
     <group position={[0, y, 0]}>
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -144,17 +153,33 @@ export function Floor({
         }}
       >
         <mesh position={[0, 0, 0]} castShadow><boxGeometry args={[3.02, 1.62, 0.12]} /><meshStandardMaterial color="#463e35" roughness={0.92} /></mesh>
-        {MARKET_BOARDS.map((card, i) => {
-          const column = i % 3;
-          const row = Math.floor(i / 3);
+        <Text raycast={() => null} position={[0, 0.68, 0.105]} fontSize={0.085} anchorX="center" anchorY="middle" color="#f3d48c">MARKET + AGENT NOTES</Text>
+        {WALL_SYMBOLS.map(({ key, label: fallbackLabel }, i) => {
+          const quote = marketPrices[key];
+          const column = i % 2;
+          const row = Math.floor(i / 2);
+          const x = column === 0 ? -0.72 : 0.72;
+          const yCard = row === 0 ? 0.25 : -0.18;
+          const freshness = quoteDisplayState(quote, mode, now);
+          const color = freshness === "LIVE" || freshness === "REPLAY" ? "#b7eccf" : "#ffd195";
+          const time = quote?.time ? new Date(quote.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "time unavailable";
+          const ageSeconds = quoteAgeSeconds(quote, mode, now);
+          const age = ageSeconds == null ? "age n/a" : `${ageSeconds}s old`;
+          const price = quote?.price ?? "price unavailable";
+          const change = quote?.change == null ? "Δ n/a" : `Δ ${quote.change}`;
           return (
-            <group key={card.label} position={[-0.96 + column * 0.96, 0.35 - row * 0.66, 0.075]}>
-              <mesh><boxGeometry args={[0.82, 0.5, 0.035]} /><meshStandardMaterial color={card.color} roughness={0.9} /></mesh>
-              <mesh position={[0, -0.08, 0.024]}><boxGeometry args={[0.53, 0.035, 0.015]} /><meshStandardMaterial color="#fff0ce" /></mesh>
-              <Text position={[0, 0.12, 0.03]} fontSize={0.085} anchorX="center" anchorY="middle" color="#20242a">{card.label}</Text>
+            <group key={key} position={[x, yCard, 0.075]}>
+              <mesh><boxGeometry args={[1.34, 0.46, 0.035]} /><meshStandardMaterial color="#243039" roughness={0.88} /></mesh>
+              <Text raycast={() => null} position={[0, 0.15, 0.03]} fontSize={0.068} anchorX="center" anchorY="middle" color="#e5c982">{quote?.displaySymbol ?? fallbackLabel}</Text>
+              <Text raycast={() => null} position={[0, 0.035, 0.03]} fontSize={0.077} maxWidth={1.27} anchorX="center" anchorY="middle" color={color}>{price} · {change}</Text>
+              <Text raycast={() => null} position={[0, -0.085, 0.03]} fontSize={0.043} maxWidth={1.28} anchorX="center" anchorY="middle" color={color}>{quote ? `${freshness} · ${quote.source}` : "backend quote unavailable"}</Text>
+              <Text raycast={() => null} position={[0, -0.17, 0.03]} fontSize={0.039} maxWidth={1.28} anchorX="center" anchorY="middle" color={color}>{quote ? `${time} · ${age}` : "no quote time"}</Text>
             </group>
           );
         })}
+        <Text raycast={() => null} position={[0, -0.62, 0.105]} fontSize={0.055} maxWidth={2.8} anchorX="center" anchorY="middle" color="#e8e0cf">
+          {latestHypothesis ? `NOTE · ${agents[latestHypothesis.authorAgentId]?.name ?? latestHypothesis.authorAgentId} · ${latestHypothesis.title}` : "NO AGENT NOTES YET · click wall for research"}
+        </Text>
       </group>
 
     </group>
