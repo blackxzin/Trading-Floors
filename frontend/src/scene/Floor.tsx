@@ -3,7 +3,7 @@ import { Desk } from "./Desk";
 import { deskLocalPosition, ELEVATOR_LOCAL, BOARD_LOCAL } from "./layout";
 import type { Agent, Desk as DeskT } from "../api/types";
 import { useOfficeStore } from "../store/officeStore";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { quoteAgeSeconds, quoteDisplayState } from "../api/quoteStatus";
 
 const LEVEL_STYLE: Record<string, { floor: string; trim: string; glow: string }> = {
@@ -46,7 +46,11 @@ export function Floor({
   const mode = useOfficeStore((s) => s.mode);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(timer); }, []);
-  const hypotheses = useOfficeStore((s) => Object.values(s.hypotheses).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  const hypothesisById = useOfficeStore((s) => s.hypotheses);
+  const hypotheses = useMemo(
+    () => Object.values(hypothesisById).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [hypothesisById],
+  );
   const agents = useOfficeStore((s) => s.agents);
   const latestHypothesis = hypotheses[0];
   return (
