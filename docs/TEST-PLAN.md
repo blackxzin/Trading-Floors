@@ -148,6 +148,34 @@ estado incerto, ordem duplicada, reconciliação divergente, exposição acima d
 `trading.bridge.allow-fake` não for corrigido no script/perfil padrão — sem a correção, ninguém mais consegue
 reproduzir este gate pelo caminho documentado.
 
+### Rerun @ 7943fa7 + fix do `allow-fake` em `scripts/run-overnight.sh` (2026-12-02, mais tarde)
+
+- Correção confirmada: `scripts/test-run-overnight.sh` 4/4 ok (fake liga `allow_fake=true`; `TF_GO=yes` força
+  `allow_fake=false` mesmo com a variável herdada; valor de `TF_GO` fora de vazio/`yes` não inicia nada).
+  `scripts/run-overnight.sh` puro (sem variável manual) agora sobe estável: `mode LIVE`, `demo DEMO`,
+  `accepting True`, `equity 1500.0`.
+- Backend 55/55 (`./gradlew test`), ponte 10/10 (`python3 -m unittest test_bridge`). PASS.
+- **M306 (bridge down/reconnect) re-executado:** matei o processo da ponte; backend corretamente foi para
+  `accepting False` / "Estado da conta incerto: sem saldo da corretora" no intervalo; supervisor religou a ponte
+  na mesma porta `8792` em ~5 s sem erro de bind; backend reconciliou e voltou a `accepting True` no ciclo
+  seguinte. PASS — confirma a correção de "restart safety"/`reuse_address` do commit `7943fa7`.
+- **M309 (crash do backend) re-executado:** matei o processo do backend; supervisor religou na mesma porta sem
+  conflito; `health` voltou a `UP`, snapshot reconciliado (`equity 1500.0`, `0` posições), sem processo
+  duplicado. PASS.
+- M307 (kill switch) reconfirmado via `scripts/kill-switch.sh` depois dos dois restarts acima: pausa/retomada
+  OK. Nenhuma ordem pendente em nenhum momento (`openOrders []`). Soak curto adicional (~1 min) após os restarts:
+  estável, zero reinícios extras.
+- M316: 4 leituras consecutivas do `state.json` real a cada ~6 s, estritamente monotônicas e sem corrupção —
+  consistente com escritor único; não dá para confirmar pelo arquivo quantos charts/instâncias de EA estão
+  anexados agora (isso é com Lucas/Boss). `trade_mode=DEMO`, `margin_mode=HEDGING`, USD, `balance=equity=1500.0`,
+  `0` posições, `status=READY`.
+- Parada limpa ao final: portas `8792`/`8795`/`5175` liberadas, sem processo órfão, sem ordem pendente.
+
+**Veredito do rerun:** M301, M303–M310, M313–M316 PASS. M311 PASS parcial (soak curto, não noturno). M312 PASS
+parcial (sem ordem mínima real). Bloqueio anterior do `allow-fake` **resolvido** — gate roda pelo caminho
+padrão documentado em `NOITE.md` sem variável manual. Falta só Cyber aprovar `7943fa7` e a confirmação do Lucas
+de que o EA single-writer está de fato com 1 chart antes de considerar M316 definitivo para `M317`.
+
 ## Segurança obrigatória em cada fase aplicável
 
 Os `DEVE` de [SECURITY.md](SECURITY.md) bloqueiam a fase indicada naquele documento. Cobertura mínima:
