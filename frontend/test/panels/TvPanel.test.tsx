@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TvPanel } from "../../src/panels/TvPanel";
 import { api } from "../../src/api/client";
 
@@ -7,6 +8,12 @@ vi.mock("../../src/api/client", () => ({
   api: { news: vi.fn() },
   ApiError: class ApiError extends Error {},
 }));
+
+const ORIGINAL_ENV = { ...import.meta.env };
+
+afterEach(() => {
+  Object.assign(import.meta.env, ORIGINAL_ENV);
+});
 
 describe("TvPanel", () => {
   it("renders headline history with a real http(s) link, and a plain-text headline otherwise", async () => {
@@ -16,7 +23,7 @@ describe("TvPanel", () => {
         { newsId: "n2", headline: "Local note, no url", source: "Desk", publishedAt: "2026-01-05T13:00:00Z", feed: "REPLAY", markets: [] },
       ],
     });
-    render(<TvPanel onClose={vi.fn()} />);
+    render(<TvPanel onPinFloating={vi.fn()} onClose={vi.fn()} />);
     const link = await screen.findByRole("link", { name: "Rates held steady" });
     expect(link).toHaveAttribute("href", "https://example.com/a");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -26,7 +33,31 @@ describe("TvPanel", () => {
 
   it("is a labeled dialog, focused on open", async () => {
     vi.mocked(api.news).mockResolvedValue({ items: [] });
-    render(<TvPanel onClose={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole("dialog", { name: "TV: news history" })).toHaveFocus());
+    render(<TvPanel onPinFloating={vi.fn()} onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "TV" })).toHaveFocus());
+  });
+
+  it("live tab: a source with no configured/allowlisted URL is disabled, not embedded", async () => {
+    vi.mocked(api.news).mockResolvedValue({ items: [] });
+    import.meta.env.VITE_TV_NEWS_URL = "https://evil.example.com/embed/x";
+    render(<TvPanel onPinFloating={vi.fn()} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("tab", { name: "live stream" }));
+    expect(screen.getByRole("button", { name: /24h news/ })).toBeDisabled();
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+
+  it("live tab: an allowlisted source renders the iframe and can be pinned", async () => {
+    vi.mocked(api.news).mockResolvedValue({ items: [] });
+    import.meta.env.VITE_TV_LOFI_URL = "https://www.youtube-nocookie.com/embed/abc123";
+    const onPinFloating = vi.fn();
+    render(<TvPanel onPinFloating={onPinFloating} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("tab", { name: "live stream" }));
+    await userEvent.click(screen.getByRole("button", { name: "lofi" }));
+    const iframe = document.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe?.getAttribute("src")).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\/abc123\?/);
+    expect(iframe?.getAttribute("src")).toContain("autoplay=0");
+    await userEvent.click(screen.getByRole("button", { name: "pin floating player" }));
+    expect(onPinFloating).toHaveBeenCalledWith("lofi");
   });
 });

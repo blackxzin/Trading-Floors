@@ -164,6 +164,12 @@ export function Rooftop({
       >
         <mesh castShadow><boxGeometry args={[1.5, 0.92, 0.1]} /><meshStandardMaterial color="#14181d" metalness={0.4} roughness={0.3} /></mesh>
         <mesh position={[0, 0, 0.07]}><planeGeometry args={[1.3, 0.72]} /><meshStandardMaterial color="#0e2733" emissive="#1b7594" emissiveIntensity={0.4} /></mesh>
+        {/* Static "LIVE" badge: the YouTube stream itself can't render as a WebGL texture
+            (cross-origin canvas), so it only plays in the 2D TvPanel/floating player. */}
+        <mesh position={[-0.52, 0.28, 0.076]}><circleGeometry args={[0.035, 16]} /><meshStandardMaterial color="#ff3b3b" emissive="#ff3b3b" emissiveIntensity={0.9} /></mesh>
+        <Text position={[-0.4, 0.28, 0.076]} fontSize={0.065} anchorX="left" anchorY="middle" color="#ffd0d0">
+          LIVE
+        </Text>
         <Text position={[0, 0.12, 0.075]} fontSize={0.065} maxWidth={1.1} anchorX="center" anchorY="middle" color="#eaf7ff">
           {headline || "Market TV"}
         </Text>

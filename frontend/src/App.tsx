@@ -15,7 +15,9 @@ import { WalletPanel } from "./panels/WalletPanel";
 import { ChatPanel } from "./panels/ChatPanel";
 import { ResearchPanel } from "./panels/ResearchPanel";
 import { LiveStatusBar } from "./hud/LiveStatusBar";
+import { FloatingTvPlayer } from "./panels/FloatingTvPlayer";
 import { useOfficeStore } from "./store/officeStore";
+import type { TvSourceId } from "./config/tv";
 
 // Accessible HTML dialogs stay outside the 3D canvas, including call history/details.
 type Panel =
@@ -44,6 +46,7 @@ export default function App() {
   const [floorIndex, setFloorIndex] = useState(-1);
   const [followAgentId, setFollowAgentId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
+  const [pinnedTv, setPinnedTv] = useState<TvSourceId | null>(null);
 
   useEffect(() => start(), [start]);
 
@@ -106,7 +109,8 @@ export default function App() {
       </div>
 
       {panel?.kind === "pc" && <PcPanel agentId={panel.agentId} onOpenNote={(noteRef, title) => setPanel({ kind: "research", noteRef, title })} onClose={() => setPanel(null)} />}
-      {panel?.kind === "tv" && <TvPanel onClose={() => setPanel(null)} />}
+      {panel?.kind === "tv" && <TvPanel onPinFloating={setPinnedTv} onClose={() => setPanel(null)} />}
+      {pinnedTv && <FloatingTvPlayer source={pinnedTv} onClose={() => setPinnedTv(null)} />}
       {panel?.kind === "board" && <BoardPanel onClose={() => setPanel(null)} />}
       {panel?.kind === "agents" && (
         <AgentListPanel onOpenPc={(agentId) => setPanel({ kind: "pc", agentId })} onClose={() => setPanel(null)} />
