@@ -1,4 +1,4 @@
-import type { AgentChart, AgentDetail, Call, Hypothesis, News, Snapshot } from "./types";
+import type { AgentChart, AgentDetail, Call, Hypothesis, Mt5MonitorSnapshot, News, Snapshot } from "./types";
 import { API_BASE as BASE } from "./config";
 
 export class ApiError extends Error {
@@ -65,6 +65,7 @@ async function toApiError(res: Response): Promise<ApiError> {
 
 export const api = {
   snapshot: () => get<Snapshot>("/snapshot"),
+  mt5Monitor: () => get<Mt5MonitorSnapshot>("/mt5/monitor"),
   agent: (id: string) => get<AgentDetail>(`/agents/${encodeURIComponent(id)}`),
   agentChart: (id: string, symbol: string) =>
     get<AgentChart>(`/agents/${encodeURIComponent(id)}/chart?symbol=${encodeURIComponent(symbol)}`),

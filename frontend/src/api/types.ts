@@ -72,6 +72,18 @@ export interface MarketPrice {
   ageSeconds: number | null;
 }
 
+export interface Mt5MonitorSnapshot {
+  status: "CURRENT" | "STALE" | "WAITING" | "BLOCKED" | "UNAVAILABLE" | string;
+  source: string;
+  updatedAt: string | null;
+  ageSeconds: number | null;
+  currency: string | null;
+  balance: string | null;
+  equity: string | null;
+  openPositions: number | null;
+  message: string | null;
+}
+
 export interface AgentNoteMetadata {
   noteRef: string;
   title: string;

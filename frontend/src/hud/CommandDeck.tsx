@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { Mt5MonitorSnapshot } from "../api/types";
 import { useOfficeStore } from "../store/officeStore";
 
 const money = (value: string | undefined) => {
@@ -12,6 +14,7 @@ const SUPPORTED_SYMBOLS = [
 ];
 
 export function CommandDeck() {
+  const [mt5Monitor, setMt5Monitor] = useState<Mt5MonitorSnapshot | null>(null);
   const agentRoster = useOfficeStore((s) => s.agents);
   const agents = useMemo(() => Object.values(agentRoster), [agentRoster]);
   const account = useOfficeStore((s) => s.account);
@@ -20,6 +23,18 @@ export function CommandDeck() {
   const globalPause = useOfficeStore((s) => s.globalPause);
   const haltReason = useOfficeStore((s) => s.haltReason);
   const mode = useOfficeStore((s) => s.mode);
+
+  useEffect(() => {
+    let mounted = true;
+    const refresh = () => void api.mt5Monitor().then((view) => {
+      if (mounted) setMt5Monitor(view);
+    }).catch(() => {
+      if (mounted) setMt5Monitor(null);
+    });
+    refresh();
+    const timer = window.setInterval(refresh, 3000);
+    return () => { mounted = false; window.clearInterval(timer); };
+  }, []);
 
   const labAgents = useMemo(
     () => agents.filter((agent) => agent.floor === "LAB").sort((a, b) => Number(b.sessionPnl) - Number(a.sessionPnl)),
@@ -54,10 +69,19 @@ export function CommandDeck() {
       </div>
 
       <div className="command-metrics" aria-label="demo account summary">
-        <div><span>Demo equity</span><b>{account ? `$${Number(account.equity).toFixed(2)}` : "—"}</b></div>
+        <div><span>{mode === "LIVE" ? "Demo equity" : "Simulator equity"}</span><b>{account ? `$${Number(account.equity).toFixed(2)}` : "—"}</b></div>
         <div><span>Global allocation</span><b>{account ? `$${account.allocatedLimits} / $${account.globalLimit}` : "—"}</b></div>
         <div><span>Safety gate</span><b className={gate === "orders blocked" ? "text-blocked" : "text-safe"}>{gate}</b></div>
       </div>
+
+      {mode !== "LIVE" && <section className="mt5-monitor" aria-label="MT5 account read-only monitor">
+        <div className="arena-heading"><b>MT5 account · read only</b><span>{mt5Monitor?.status ?? "CHECKING"}</span></div>
+        {mt5Monitor?.status === "CURRENT" ? <div className="mt5-monitor-values">
+          <div><span>Balance</span><b>{mt5Monitor.currency} {Number(mt5Monitor.balance).toFixed(2)}</b></div>
+          <div><span>Equity</span><b>{mt5Monitor.currency} {Number(mt5Monitor.equity).toFixed(2)}</b></div>
+          <small>{mt5Monitor.openPositions} open positions · updated {mt5Monitor.ageSeconds}s ago</small>
+        </div> : <p>{mt5Monitor?.message ?? "MT5 monitor unavailable; no account value shown."}</p>}
+      </section>}
 
       <section className="instrument-coverage" aria-label="backend agent coverage by instrument">
         <div className="arena-heading"><b>Exness demo roster</b><span>3 agents / symbol</span></div>

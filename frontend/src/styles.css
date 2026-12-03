@@ -228,6 +228,15 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 .command-metrics span { display: block; color: #aeb5bf; font-size: 9px; }
 .command-metrics b { display: block; overflow: hidden; margin-top: 3px; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .command-metrics div:last-child b { margin: 0; }
+.mt5-monitor { margin-top: 9px; padding: 8px; border: 1px solid rgba(108, 190, 160, .25); border-radius: 8px; background: rgba(21, 58, 48, .16); }
+.mt5-monitor .arena-heading > b { font-size: 10px; }
+.mt5-monitor .arena-heading > span { color: #aeb5bf; font-size: 8px; font-weight: 650; }
+.mt5-monitor-values { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 7px; }
+.mt5-monitor-values div { padding: 6px; border-radius: 5px; background: rgba(255,255,255,.035); }
+.mt5-monitor-values span, .mt5-monitor-values small { display: block; color: #aeb5bf; font-size: 8px; }
+.mt5-monitor-values b { display: block; margin-top: 3px; font-size: 10px; }
+.mt5-monitor-values small { grid-column: 1 / -1; }
+.mt5-monitor p { margin: 7px 0 0; color: #d5d8dc; font-size: 9px; }
 .instrument-coverage { margin-top: 10px; padding: 9px; border: 1px solid rgba(220, 189, 120, .16); border-radius: 8px; background: rgba(0,0,0,.12); }
 .instrument-coverage .arena-heading > b { font-size: 10px; }
 .instrument-coverage .arena-heading > span { color: #aeb5bf; font-size: 8px; font-weight: 500; }
