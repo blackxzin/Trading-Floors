@@ -53,11 +53,11 @@ scripts/kill-switch.sh pause "motivo"     # pausa global de novas ordens (resume
 ```
 
 Sobe postgres, ponte, backend e front, reinicia o que cair ou parar de responder; logs em `logs/`; Ctrl+C encerra.
-Unidade systemd opcional em `scripts/systemd/`. `TF_GO=yes` usa a ponte no Wine contra a conta **demo** e só deve ser
-usado depois da liberação do Boss (hoje: não liberado). O adaptador Java da ponte ainda é necessário para o modo ao
-vivo iniciar. Limites ao vivo em `trading.live.*` (`application.properties`).
+Unidade systemd opcional em `scripts/systemd/`. A ponte roda em Python Linux e fala com o EA MT5 por arquivos em
+`MQL5/Files`. `TF_GO=yes` liga essa ponte real; usar só após gates de Qa, Cyber e GO do Boss. Sem essa variável, ponte
+FAKE funciona só para testes. O EA mantém negociação desativada por padrão. Limites ao vivo em `trading.live.*`
+(`application.properties`).
 
 ## Pendente (fases 2 a 4)
 
-Orçamento por rodada (50 → 35 → 25), rebaixamento, feeds ao vivo, ponte MT5 Exness Demo e Binance Testnet.
-Nada de corretora externa foi implementado nem testado. Contrato: [docs/CONTRATO-EVENTOS.md](docs/CONTRATO-EVENTOS.md).
+Binance Testnet e confirmação de operação da ponte MT5. Contrato: [docs/CONTRATO-EVENTOS.md](docs/CONTRATO-EVENTOS.md).

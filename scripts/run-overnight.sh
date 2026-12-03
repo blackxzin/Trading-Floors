@@ -3,10 +3,9 @@
 #
 #   scripts/run-overnight.sh                 live mode against the FAKE bridge (default)
 #   TF_MODE=replay scripts/run-overnight.sh  replay with the internal simulator, no bridge
-#   TF_GO=yes scripts/run-overnight.sh       bridge under Wine against the MT5 demo account: only after the Boss says GO
+#   TF_GO=yes scripts/run-overnight.sh       native Python bridge over the EA file channel: only after all gates and Boss GO
 #
-# The default bridge runs on native Linux Python, which has no MetaTrader5 package, so it cannot reach a broker.
-# This script never reads integrations/mt5-bridge/.env; the bridge loads it by itself.
+# Bridge always runs on native Linux Python. Real mode reads only allowlisted non-password settings from bridge .env.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -37,9 +36,9 @@ mkdir -p backend/run && cp backend/build/libs/*[!n].jar backend/run/app.jar
 start_bridge() {
   cd "$root/integrations/mt5-bridge" || exit 1
   if [[ "$go" == yes ]]; then
-    MT5_BRIDGE_FAKE=false WINEPREFIX="${WINEPREFIX:-$HOME/.wine-tf}" WINEDEBUG=-all exec wine 'C:\Python311\python.exe' server.py
+    MT5_BRIDGE_FAKE=false MT5_FILES_DIR="${MT5_FILES_DIR:-${WINEPREFIX:-$HOME/.wine-tf}/drive_c/Program Files/MetaTrader 5 EXNESS/MQL5/Files}" exec python3 -u server.py
   fi
-  BRIDGE_TOKEN="$(envval BRIDGE_TOKEN)" MT5_BRIDGE_FAKE=true exec python3 -u server.py
+  BRIDGE_TOKEN="$(envval BRIDGE_TOKEN)" MT5_BRIDGE_FAKE=true exec python3 -u server.py --fake
 }
 start_backend() {
   local key value
