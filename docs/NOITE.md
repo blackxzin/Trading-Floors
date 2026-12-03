@@ -38,7 +38,10 @@ TF_GO=yes TF_MODE=live setsid nohup scripts/run-overnight.sh >logs/run.log 2>&1 
 Com `TF_GO=yes`, script sobe ponte **Python Linux nativa**, no diretório `integrations/mt5-bridge`, porta `8792`, lendo
 `MT5_FILES_DIR` (default: `~/.wine-tf/drive_c/Program Files/MetaTrader 5 EXNESS/MQL5/Files`). `BRIDGE_TOKEN`, login,
 servidor e lista de símbolos vêm do allowlist em `integrations/mt5-bridge/.env`; senha MT5 não entra no processo Python.
-Sem `TF_GO=yes`, sobe modo FAKE explícito e backend real recusa a ponte falsa.
+Com `TF_GO=yes` o backend **recusa** ponte falsa (`TRADING_BRIDGE_ALLOW_FAKE=false`, mesmo que o ambiente diga outra
+coisa). Ensaio com a ponte falsa: `scripts/run-overnight.sh` (sem `TF_GO`); só nesse caminho o backend aceita a ponte
+falsa, e sem `BRIDGE_TOKEN` o script gera um token descartável. `TF_GO` com outro valor não sobe nada. Teste dos
+caminhos (não sobe nada): `scripts/test-run-overnight.sh`.
 
 Conferir depois de 1 a 2 minutos:
 
