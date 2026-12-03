@@ -81,6 +81,7 @@ supervise() {
   done
 }
 
+echo $$ >"$logs/supervisor.pid"
 pids=()
 [[ $mode == live ]] && { supervise bridge & pids+=($!); }
 supervise backend & pids+=($!)

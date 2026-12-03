@@ -1,0 +1,67 @@
+# Noite na conta demo — comandos
+
+Rodar tudo a partir da raiz do repositório. Nada aqui é feito sem o GO do Boss.
+
+## 0. Antes do GO (todas as condições)
+
+- [ ] Qa: M301–M315 na ponte falsa e M316 (só leitura no `state.json` real) aprovados.
+- [ ] Cyber: APPROVED para backend, ponte, adaptador e EA, com os hashes.
+- [ ] Ponte, adaptador e EA em commit (`git status --short` sem `integrations/`).
+- [ ] `.env` da raiz tem `BRIDGE_TOKEN` igual ao da ponte. Só o Boss mexe em credenciais.
+- [ ] Portas livres: `ss -ltnp | grep -E ':(8791|8792|5173) '` não mostra nada (pare o backend e o front de
+      desenvolvimento antes).
+
+## 1. Uma ordem real de teste (lote mínimo, abre e fecha) — PENDENTE
+
+Responsável: Deve beck end2. A ponte ainda não envia ordens pelo EA (`state.json` é só leitura; falta o caminho
+cmd/ack). Preencher aqui os comandos exatos de abrir, conferir e fechar, com `stopLoss`, quando o caminho existir.
+
+## 2. Início da noite (ao vivo)
+
+```bash
+mkdir -p logs
+TF_GO=yes TF_MODE=live setsid nohup scripts/run-overnight.sh >logs/run.log 2>&1 &
+```
+
+PENDENTE (Deve beck end2 + Dev beck end): com `TF_GO=yes` o script ainda sobe a ponte pelo Python do Wine; ajustar
+quando a ponte Linux sobre o `state.json` estiver em commit. Sem `TF_GO=yes` a ponte é a FALSA e o backend a recusa.
+
+Conferir depois de 1 a 2 minutos:
+
+```bash
+tail -n 20 logs/supervisor.log
+curl -sf http://127.0.0.1:8791/api/v1/health; echo
+curl -sf http://127.0.0.1:8791/api/v1/snapshot | python3 -c 'import json,sys; d=json.load(sys.stdin); b=d["brokers"][0]; print("mode", d["mode"], "| pause", d["globalPause"], d["haltReason"], "| demo", b["accountMode"], "| aceita ordens", b["acceptingOrders"], b["message"], "| equity", d["account"]["equity"], "| posições", sum(len(p["positions"]) for p in d["portfolios"]))'
+```
+
+Esperado: `mode LIVE`, `pause False None`, `demo DEMO`, `aceita ordens True`, patrimônio igual ao do terminal.
+A primeira ordem só pode sair depois de 4 barras de 5 minutos (cerca de 20–25 min) e só se a regra de momentum der
+sinal; ficar sem ordens não é, por si, uma falha.
+
+Tela: <http://127.0.0.1:5173>. Logs: `logs/{supervisor,backend,bridge,front,postgres,build}.log`.
+
+## 3. Parada de emergência
+
+Pausa global (nenhuma ordem nova; não fecha posições):
+
+```bash
+scripts/kill-switch.sh pause "motivo"
+```
+
+Desfazer: `scripts/kill-switch.sh resume`. Se a causa for do backend (conta real, posição desconhecida, perda do dia),
+a pausa volta sozinha.
+
+Parar tudo:
+
+```bash
+kill -TERM "$(cat logs/supervisor.pid)"
+```
+
+**Posições abertas continuam abertas** depois da pausa ou da parada. Com o backend no ar elas ainda fecham no fim da
+barra ou da rodada; com tudo parado, só o stop loss da corretora protege. Para zerar na hora, feche-as no próprio
+terminal MetaTrader 5.
+
+## Limites da noite
+
+Lote mínimo; uma posição por símbolo; símbolos `BTCUSDm`, `XAUUSDm`, `EURUSDm`, `US500m`; spread até 5 bps; margem
+agregada até US$ 300; perda do dia de US$ 60 pausa e fecha tudo. Valores em `backend/src/main/resources/application.properties`.
