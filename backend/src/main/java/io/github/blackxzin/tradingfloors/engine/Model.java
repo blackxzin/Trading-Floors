@@ -178,6 +178,10 @@ public final class Model {
         public boolean flatten;
         public String day;
         public BigDecimal dayEquity;
+        /** LIVE only, from the broker: balance first seen by this session, then the latest balance and equity. */
+        public BigDecimal initialBalance;
+        public BigDecimal brokerBalance;
+        public BigDecimal brokerEquity;
         public String sessionId;
         public String status = "PAUSED";
         public int speed = 1;

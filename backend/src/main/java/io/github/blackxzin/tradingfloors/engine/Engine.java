@@ -44,7 +44,8 @@ public class Engine {
 
     public static final List<String> FLOORS = List.of("LAB", "SIM_DESK", "EXNESS_DEMO", "SENIOR");
     public static final List<Integer> SPEEDS = List.of(1, 2, 5, 10, 60);
-    static final BigDecimal INITIAL_BALANCE = new BigDecimal("1800.00");
+    /** The replay account. LIVE takes the account from the broker. */
+    static final BigDecimal SIMULATED_BALANCE = new BigDecimal("1800.00");
     private static final List<String> ROOKIE_PRIORITY =
             List.of("SILVER", "STOCKS", "CRYPTO", "GOLD", "FOREX", "INDICES");
     private static final Map<String, String> MARKET_FOLDER = Map.of("CRYPTO", "cripto", "GOLD", "ouro", "SILVER",
@@ -91,7 +92,7 @@ public class Engine {
         this.live = live;
         this.market = live == null ? null : new LiveMarket(live);
         this.lastCycle = Instant.now(clock);
-        rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
+        rules.validate(SIMULATED_BALANCE, FLOORS.size() * 4);
         this.rules = rules;
         this.store = store;
         this.fixtures = fixtures;
@@ -101,7 +102,8 @@ public class Engine {
         this.symbols = fixtures.symbols();
         world = store.latest().orElse(null);
         if (world != null && world.round != null) {
-            world.rules.validate(INITIAL_BALANCE, FLOORS.size() * 4);
+            // in LIVE the broker account is checked again on the first read (see liveStep)
+            world.rules.validate(SIMULATED_BALANCE, FLOORS.size() * 4);
         }
         // a session stored by an older version has no round: start a new one
         if (world == null || world.round == null || !mode().equals(world.mode)) {
@@ -1127,7 +1129,9 @@ public class Engine {
                 .map(o -> (o.nextLimit == null ? o.limit : o.limit.max(o.nextLimit)).add(o.pendingBonus))
                 .reduce(world.rules.initialLimit.multiply(BigDecimal.valueOf(world.desks.size() - world.budgets.size())),
                         BigDecimal::add);
-        BigDecimal ceiling = world.rules.globalLimit.min(INITIAL_BALANCE.subtract(reserved));
+        BigDecimal funds = live == null ? SIMULATED_BALANCE
+                : world.brokerEquity == null ? BigDecimal.ZERO : world.brokerEquity;
+        BigDecimal ceiling = world.rules.globalLimit.min(funds.subtract(reserved));
         BigDecimal granted = world.rules.promotionBonus.min(ceiling.subtract(current));
         if (granted.signum() <= 0) {
             diary(a, "Sem folga no limite global para o bônus da promoção " + promotionId + ".");
@@ -1559,6 +1563,7 @@ public class Engine {
         if (account == null) {
             block("Estado da conta incerto: sem saldo da corretora.");
         } else {
+            funds(account);
             dailyLoss(account, now);
         }
         change(() -> {
@@ -1585,6 +1590,22 @@ public class Engine {
             }
             emit("CLOCK_TICK", null, null, map("replay", world.getReplay()));
         });
+    }
+
+    /** The account is whatever the broker holds: nothing is assumed about its size. */
+    private void funds(BrokerAdapter.Account account) {
+        change(() -> {
+            if (world.initialBalance == null) {
+                world.initialBalance = account.balance();
+            }
+            world.brokerBalance = account.balance();
+            world.brokerEquity = account.equity();
+        });
+        try {
+            world.rules.validate(account.equity().max(BigDecimal.ZERO), FLOORS.size() * 4);
+        } catch (IllegalStateException e) {
+            latch("Saldo da conta (" + account.equity().toPlainString() + ") abaixo do que os limites exigem.");
+        }
     }
 
     private void dailyLoss(BrokerAdapter.Account account, Instant now) {
@@ -1654,7 +1675,7 @@ public class Engine {
     // ------------------------------------------------------------------ reads
 
     private Map<String, Object> account() {
-        BigDecimal balance = INITIAL_BALANCE;
+        BigDecimal balance = SIMULATED_BALANCE;
         BigDecimal unrealized = new BigDecimal("0.00");
         BigDecimal margin = new BigDecimal("0.00");
         BigDecimal exposure = new BigDecimal("0.00");
@@ -1670,11 +1691,18 @@ public class Engine {
         }
         BigDecimal allocated = world.budgets.values().stream().map(b -> b.limit).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal equity = balance.add(unrealized);
+        BigDecimal initial = SIMULATED_BALANCE;
+        if (live != null) {
+            // the broker's numbers, zero until the first read
+            initial = Objects.requireNonNullElse(world.initialBalance, new BigDecimal("0.00"));
+            balance = Objects.requireNonNullElse(world.brokerBalance, new BigDecimal("0.00"));
+            equity = Objects.requireNonNullElse(world.brokerEquity, new BigDecimal("0.00"));
+        }
         List<Allocation> allocations = world.budgets.values().stream().map(b -> new Allocation(b.agentId, b.limit,
                 b.marginUsed, world.portfolios.get(b.agentId).positions.stream()
                         .map(x -> x.margin.multiply(leverage(x.symbol)))
                         .reduce(new BigDecimal("0.00"), BigDecimal::add))).toList();
-        return map("currency", "USD", "initialBalance", INITIAL_BALANCE, "balance", balance, "equity", equity,
+        return map("currency", "USD", "initialBalance", initial, "balance", balance, "equity", equity,
                 "marginUsed", margin, "freeMargin", equity.subtract(margin), "aggregateExposure", exposure,
                 "globalLimit", world.rules.globalLimit, "allocatedLimits", allocated, "allocations", allocations);
     }

@@ -278,6 +278,11 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
 - Envio em duas fases: `ORDER_SENT` é a intenção gravada; depois vem `ORDER_EXECUTED`, `ORDER_REJECTED` ou
   `ORDER_STATUS_CHANGED` com `status: "UNKNOWN"`. `Order` ganha `closing`, `stopLoss`, `positionId`.
 - Rejeições novas: `ORDER_PENDING`, `SPREAD`, `SYMBOL_BUSY`, `BROKER_REJECTED`, `NOT_EXECUTED`.
+- `account` ao vivo vem da corretora: `initialBalance` (primeiro saldo visto pela sessão), `balance` e `equity`
+  (zero até a primeira leitura). A conta de US$ 1.800 vale só no replay; margem e bônus usam o patrimônio da
+  corretora, e se ele não cobrir os limites configurados entra pausa travada.
+- Símbolos: agentes e API usam os nomes canônicos; `trading.mt5.symbol-map` traduz para a Exness
+  (`BTCUSDm`, `XAUUSDm`, `EURUSDm`, `US500m`; lote mínimo do `US500m` observado: 0.14).
 - `PRICE_BAR` ao vivo usa `feed: "LIVE"`; não há notícias, hipóteses nem testes ao vivo (portanto não há promoção).
 - Só agentes dos andares em `trading.live.floors` operam na corretora. Padrão: todos os andares, lote mínimo (decisão
   do Lucas para a primeira noite demo; a especificação restringiria a `EXNESS_DEMO,SENIOR`).

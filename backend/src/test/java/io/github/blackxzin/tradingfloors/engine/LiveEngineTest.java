@@ -331,4 +331,24 @@ class LiveEngineTest extends EngineTestSupport {
         rise(e);
         assertTrue(broker.sent.isEmpty());
     }
+
+    @Test
+    void theAccountIsWhateverTheBrokerHolds() {
+        broker.equity = new BigDecimal("1500.00");
+        Engine e = live();
+        assertEquals("0.00", json(e.snapshot()).at("/account/equity").asText());
+        cycle(e, "10");
+        JsonNode account = json(e.snapshot()).get("account");
+        assertEquals("1500.00", account.get("initialBalance").asText());
+        assertEquals("1500.00", account.get("equity").asText());
+    }
+
+    @Test
+    void anAccountTooSmallForTheLimitsStaysPaused() {
+        broker.equity = new BigDecimal("200.00");
+        Engine e = live();
+        rise(e);
+        assertTrue(broker.sent.isEmpty());
+        assertTrue(json(e.snapshot()).get("globalPause").asBoolean());
+    }
 }

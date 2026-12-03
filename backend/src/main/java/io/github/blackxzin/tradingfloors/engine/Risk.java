@@ -102,9 +102,11 @@ public final class Risk {
         if (used.add(needed).compareTo(world.rules.globalLimit) > 0) {
             return no("GLOBAL_LIMIT", "Margem agregada passaria do limite global " + world.rules.globalLimit + ".");
         }
-        BigDecimal equity = world.portfolios.values().stream()
-                .map(p -> p.realizedPnl.subtract(p.fees).add(p.unrealizedPnl))
-                .reduce(Engine.INITIAL_BALANCE, BigDecimal::add);
+        // LIVE: what the broker says the account is worth; replay: the simulated account
+        BigDecimal equity = "LIVE".equals(world.mode)
+                ? world.brokerEquity == null ? BigDecimal.ZERO : world.brokerEquity
+                : world.portfolios.values().stream().map(p -> p.realizedPnl.subtract(p.fees).add(p.unrealizedPnl))
+                        .reduce(Engine.SIMULATED_BALANCE, BigDecimal::add);
         if (used.add(needed).compareTo(equity) > 0) {
             return no("MARGIN", "Margem livre da conta insuficiente.");
         }
