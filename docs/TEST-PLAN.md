@@ -77,9 +77,10 @@ Executar cada caso com fixture/relógio fixos, banco e vault isolados. Comparar 
 
 ### Gate MT5 demo para execução noturna (prioridade da fase 3)
 
-Executar agora **somente** com simulador ou ponte MT5 **falsa**, banco e vault isolados, sem credenciais.
-Não conectar a conta Exness demo, iniciar runner noturno com corretora nem enviar ordem externa até todas as fases
-estarem concluídas, testadas e o Boss dar GO explícito. Depois repetir os casos aplicáveis na conta Exness **DEMO**,
+Executar ordens agora **somente** com simulador ou ponte MT5 **falsa**, banco e vault isolados, sem credenciais.
+Inspeção do `state.json` real é somente leitura (M316). Não iniciar runner noturno com corretora nem enviar ordem
+externa até todas as fases estarem concluídas, testadas e o Boss dar GO explícito. Depois repetir os casos
+aplicáveis na conta Exness **DEMO**,
 com parecer positivo do Cyber sobre ponte, guarda demo e reconciliação. Registrar ambiente, versão, início/fim,
 configuração de limites (sem segredos),
 `clientOrderId`, eventos, posições, negócios e resultado. Um teste com ponte falsa não valida a conta demo real.
@@ -99,13 +100,14 @@ Não usar conta real nem tentar ordem para verificar a recusa: simular `REAL`/`C
 | M310 | Inspecionar conta em modo hedging e netting; dois agentes tentam mesmo símbolo. | Hedging atribui por `clientOrderId`/magic; netting sem atribuição segura recusa o segundo agente. Posição e negócio reconciliam com P&L individual/global. |
 | M311 | Manter ponte falsa em execução por uma noite ou janela equivalente documentada; injetar falhas de rede e restart; consultar saúde, eventos e conta periodicamente. | Sem ordem duplicada, exposição acima do teto, progresso silenciosamente parado, divergência de posição/P&L ou segredo em log. Toda falha tem estado visível; se reconciliação não fechar, execução segue pausada. Registrar contagem de ordens, recusas, reinícios e tempo em estado incerto. |
 | M312 | Repetir fluxo completo de conexão, ordem mínima, fechamento, restart e reconciliação com ponte **falsa** em modo `DEMO`. | `trade_mode` verificado na conexão e antes de cada envio; ordem/deal/posição/P&L batem entre ponte falsa, API e UI. Kill switch funciona; nenhuma credencial ou terminal externo é usado. |
-| M313 | Configurar `TRADING_LIVE_FLOORS=LAB,SIM_DESK,EXNESS_DEMO,SENIOR`; provocar proposta de cada um dos quatro agentes em andar distinto na ponte falsa. | Cada andar autorizado negocia somente volume mínimo válido; limites individuais, margem e teto global continuam valendo. Andar fora da lista é recusado; `REVIEW`/pausa impedem ordem em qualquer andar. |
-| M314 | Promover agente, repetir evento, reiniciar e promover outro com bônus configurado de US$ 100. | Cada promoção soma US$ 100 ao teto daquele agente uma vez; `BUDGET_CHANGED` aponta `PROMOTION` e evento causador. Teto permanece dentro das regras globais e da conta US$ 1.800; nunca libera ordem acima da margem global. |
+| M313 | Configurar `TRADING_LIVE_FLOORS=LAB,SIM_DESK,EXNESS_DEMO,SENIOR`; provocar proposta de cada um dos quatro agentes em andar distinto na ponte falsa. | Cada andar autorizado negocia somente volume mínimo válido; símbolos são mapeados conforme corretora (`BTCUSDm`, `XAUUSDm`, `EURUSDm`, índice disponível); limites individuais, margem e teto global continuam valendo. Andar fora da lista é recusado; `REVIEW`/pausa impedem ordem em qualquer andar. |
+| M314 | Promover agente, repetir evento, reiniciar e promover outro com bônus configurado de US$ 100. | Cada promoção soma US$ 100 ao teto daquele agente uma vez; `BUDGET_CHANGED` aponta `PROMOTION` e evento causador. Teto permanece dentro das regras globais e da equity reportada pela corretora (US$ 1.500 no snapshot real atual; fixture local US$ 1.800); nunca libera ordem acima da margem global. |
 | M315 | Perder US$ 59,99 e depois cruzar US$ 60 de perda diária agregada na ponte falsa; reiniciar e cruzar meia-noite configurada. | Antes do limite, regras normais; ao atingir US$ 60, pausa global durável e nenhuma nova ordem. Reinício não zera a perda. Virada do dia segue regra documentada sem retomada silenciosa; fechamento redutor só com conta certa. |
-| M316 | **Adiado até todas as fases passarem, Cyber aprovar e Boss dar GO explícito:** repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
+| M316 | Ler cópia do `state.json` real produzido pelo EA, sem enviar comando; observar duas atualizações e os símbolos disponíveis. | `trade_mode=DEMO`, `margin_mode=HEDGING`, USD, equity e saldo lidos sem assumir US$ 1.800; saldo atual informado pelo Boss: US$ 1.500, zero posições. Somente um EA escreve o arquivo: JSON completo, monotônico e sem disputa entre instâncias; todos os símbolos mapeados existem, inclusive índice ainda a identificar. Terminal segue com negociação automatizada desligada. |
+| M317 | **Adiado até todas as fases passarem, Cyber aprovar e Boss dar GO explícito:** repetir M301–M307 e M310 com Exness DEMO e menor volume possível; iniciar soak demo supervisionado antes do período sem operador. | `trade_mode` confirmado `DEMO` na conexão e antes de cada envio; ordem/deal/posição/P&L conferidos no terminal, API e UI. Qualquer diferença ou guarda falha impede execução noturna; deixar kill switch testado e limites ativos. |
 
 **Bloqueio do gate noturno:** qualquer falha em M301–M315, ou Cyber sem parecer positivo, mantém `LIVE`
-pausado. M311 com ponte falsa precisa passar antes de M316. No soak demo, pausa imediata diante de conta não demo,
+pausado. M311 com ponte falsa e M316 somente leitura precisam passar antes de M317. No soak demo, pausa imediata diante de conta não demo,
 estado incerto, ordem duplicada, reconciliação divergente, exposição acima do teto ou ausência de cotação válida.
 
 ## Segurança obrigatória em cada fase aplicável
