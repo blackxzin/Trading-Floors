@@ -15,7 +15,7 @@ describe("LiveStatusBar", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
-  it("shows REPLAY in replay mode, with the simulator's broker status", () => {
+  it("shows REPLAY as virtual-only without implying a live broker connection", () => {
     useOfficeStore.setState({
       mode: "REPLAY",
       haltReason: null,
@@ -24,8 +24,8 @@ describe("LiveStatusBar", () => {
     });
     render(<LiveStatusBar />);
     expect(screen.getByText("REPLAY")).toBeInTheDocument();
-    expect(screen.getByText(/bridge up/)).toBeInTheDocument();
-    expect(screen.getByText(/reconciled/)).toBeInTheDocument();
+    expect(screen.getByText(/virtual orders only/)).toBeInTheDocument();
+    expect(screen.getByText(/no live broker orders/)).toBeInTheDocument();
   });
 
   it("shows LIVE DEMO from snapshot mode, even if the broker bridge is down", () => {

@@ -29,11 +29,11 @@ describe("buildEmbedSrc", () => {
 describe("getTvSources", () => {
   it("uses the public Bloomberg live stream when no news embed is configured", () => {
     import.meta.env.VITE_TV_NEWS_URL = "";
-    expect(getTvSources().news).toBe("https://www.youtube-nocookie.com/embed/live_stream?channel=UCIALMKvObZNtJ6AmdCLP7Lg");
+    expect(getTvSources().news).toBe("https://www.youtube-nocookie.com/embed/HvZt-nh9sGg");
   });
 
   it("does not use an untrusted news embed override", () => {
     import.meta.env.VITE_TV_NEWS_URL = "https://evil.example.com/embed/x";
-    expect(getTvSources().news).toBe("https://www.youtube-nocookie.com/embed/live_stream?channel=UCIALMKvObZNtJ6AmdCLP7Lg");
+    expect(getTvSources().news).toBe("https://www.youtube-nocookie.com/embed/HvZt-nh9sGg");
   });
 });

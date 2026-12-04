@@ -73,7 +73,9 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 | `REVIEW_STARTED` / `REVIEW_FINISHED` | `{reviewId, reason, outcome?, noteRef}` |
 | `PROMOTION_EVALUATED` | `{evaluationId, targetFloor, eligible, criteria: [Criterion]}` |
 | `AGENT_PROMOTED` | `{promotionId, fromFloor, toFloor, fromDeskId, toDeskId}` |
+| `STRATEGY_PROFILE_PROPAGATED` | `{promotionId, market, symbol, profileId, peerAgentIds, readinessOnly:true, liveChanged:false}`; only tested REPLAY lead profile, same-market non-lead traders |
 | `AGENT_DEMOTED` | `{demotionId, fromFloor, toFloor, toDeskId?, reason}` (`toFloor` igual a `fromFloor` + estado `REVIEW` se o Lab estiver lotado) |
+| `SUPPORT_RELOCATED` | `{promotionId, fromFloor, toFloor, fromDeskId, toDeskId}`; libera mesa sem compartilhar assento nem criar agente extra |
 | `ROOKIE_JOINED` | `{agent: Agent, promotionId}` |
 | `AGENT_JOINED` | `{agent: Agent, budget: Budget}` (agente live adicionado ao roster existente) |
 | `BROKER_STATUS_CHANGED` | `{broker: BrokerStatus}` |
@@ -85,8 +87,8 @@ O backend é a fonte de verdade. O front só reage a snapshot + eventos e nunca 
 
 ```
 Agent        {agentId, name, personality, specialty: Market, floor, deskId, state, activity, strategyId?,
-              symbol?, displaySymbol?, sessionPnl, joinedAt, noteRef}
-Desk         {deskId, floor, index}                      // LAB: 4 mesas; demais: ver snapshot
+              symbol?, displaySymbol?, sessionPnl, joinedAt, noteRef, role: "TRADER"|"SUPPORT"}
+Desk         {deskId, floor, index}                      // LAB: 8 mesas no roster seguro de replay; demais: ver snapshot
 Replay       {sessionId, status: "PAUSED"|"RUNNING"|"FINISHED", simTime, speed, startTime, endTime}
 News         {newsId, headline, summary?, source, url?, publishedAt, updatedAt?, fetchedAt?, feed, markets: [Market]}
 Ref          {kind: "NEWS"|"CHART"|"ORDER"|"HYPOTHESIS"|"BACKTEST"|"NOTE"|"CALL", id}
@@ -139,9 +141,33 @@ de notícia só aparece a partir de `updatedAt`.
 `/notes` aplica a mesma regra (nota sem `conhecido_em` fica oculta; oculta ou inexistente → `404`) e só serve
 arquivos `.md`, com caminho normalizado dentro de `vault/` e sem links simbólicos.
 
+Pesquisa REPLAY: `POST /agents/{id}/research` sem corpo retorna `{title, text, refs: [{kind, id}]}`;
+exige `Idempotency-Key`, fica restrita aos leads Bia/BTCUSD, Otávio/XAUUSD, Lia/EURUSD e Caio/US500,
+e não altera estado de trading.
+
+Cada lead precisa passar os seis critérios existentes e atingir `>= 100.00` de P&L virtual líquido após custos
+para `leadReadiness.ready=true`. Isso só marca prontidão informativa; nunca ativa LIVE. Ao promover lead já
+validado, `STRATEGY_PROFILE_PROPAGATED` copia somente seu `strategyId` aos traders não-lead do mesmo mercado
+e símbolo, dentro de REPLAY. Não altera LIVE, risco ou ordens.
+
+`GET /reports/dog?from=<ISO-8601>&to=<ISO-8601>` baixa Markdown factual, gerado sob demanda em memória; intervalo
+obrigatório, máximo 31 dias. Inclui estado atual dos agentes/risco virtual, quotes com fonte/horário/frescor,
+notícias e chamadas conhecidas no intervalo, e status informativo do gate. Não cria arquivo no servidor. Atividade
+refere-se ao snapshot atual; histórico não disponível aparece como ausente. Relatório nunca afirma visão por câmera.
+Patrulha do cão é movimento determinístico apenas no app enquanto modo patrulha explícito estiver ligado; não
+envia ordens nem roda em cron. Persona de companhia não recebe contexto financeiro nem ferramentas de trading.
+
+Pesquisa lê só um caminho exato por lead em `Notas/Trading-Floors/Research-{BTC,XAU,EURUSD,US500}.md`, sem varrer vault;
+nota symlinked/ausente/maior que 8 KiB é recusada. Nota é dado não confiável. Texto das notas, quote sintético e campos
+de notícia somam no máximo 8.000 caracteres por chamada; notícias pertencem ao mesmo mercado, quote tem fonte/horário/frescor.
+Adapter local Codex/OpenCode não foi integrado: isolamento sem ferramentas, MCP, shell e arquivos não foi provado.
+Sem chave explícita do adapter remoto já existente, pesquisa usa fallback determinístico; não passa segredo em argumento
+nem contexto. Notas por mercado podem estar ausentes; nesse caso evidência curada fica vazia, sem varredura alternativa.
+
 ### Comandos
-Todo `POST` exige `Content-Type: application/json` (senão `415`) e o header `Idempotency-Key`. Repetir a chave devolve a mesma resposta sem repetir o efeito;
-mesma chave com corpo diferente → `409`.
+Todo `POST` exige o header `Idempotency-Key`. POSTs de comando exigem `Content-Type: application/json` (senão `415`) e objeto JSON;
+`POST /agents/{id}/research` é exceção read-only, sem corpo nem `Content-Type`. Repetir a chave devolve a mesma resposta sem repetir o efeito;
+mesma chave com corpo ou rota/agente diferente → `409`.
 Limites: corpo até 16 KiB (`413`); `reason` até 500 caracteres; `steps` de 1 a 1000; `limit` de `/news` até 100.
 Um token local de autenticação para escritas fica reservado (desenho na fase 3). Na fase 3, o registro de
 idempotência não guarda corpo com credenciais.
@@ -155,6 +181,7 @@ idempotência não guarda corpo com credenciais.
 | `/agents/{id}/pause`, `/agents/{id}/resume` | `{reason?}` |
 | `/agents/{id}/hypotheses` | `{title, idea, why, evidence?: [{kind, id}]}`; idempotente por `Idempotency-Key`, só pesquisa/notas; sem campos de risco ou ordem |
 | `/agents/{id}/notes` | `{title, text, evidence?: [{kind, id}]}`; idempotente por `Idempotency-Key`; caminho/autor/mercado/horário vêm do backend |
+| `/agents/{id}/research` | sem corpo; retorna `{title, text, refs}`; apenas REPLAY, em LIVE retorna `400 INVALID_REQUEST` |
 | `/trading/pause`, `/trading/resume` | `{reason?}` (pausa global) |
 | `/brokers/{broker}/connect`, `/brokers/{broker}/disconnect` | fase 3 |
 
@@ -261,9 +288,11 @@ toFloor, toDeskId?, reason}`. Lab sem mesa: `toFloor` = `fromFloor`, estado `REV
 `Agent` ganha `awaitingLabSeat`.
 
 **v1.2.1 — prioridade na vaga:** a vaga aberta por uma promoção vai para o rebaixado que espera há mais tempo (FIFO);
-novato (`ROOKIE_JOINED`) só se ninguém espera. Quando ele desce, há um **segundo** `AGENT_DEMOTED` com o mesmo
-`demotionId`, `toFloor: "LAB"`, `toDeskId` e `promotionId`. No fim da rodada, rebaixamentos são tratados antes das
-promoções.
+novato (`ROOKIE_JOINED`) só se ninguém espera e o roster REPLAY ainda tiver menos de 32 pessoas. Mesa alvo ocupada
+por `SUPPORT` exige realocação explícita (`SUPPORT_RELOCATED`) para a vaga aberta; nunca há dois agentes na mesma mesa.
+Quando um rebaixado em espera volta, há um **segundo** `AGENT_DEMOTED` com o mesmo `demotionId`, `toFloor: "LAB"`,
+`toDeskId` e `promotionId`; support ocupa a mesa que o rebaixado liberou. No fim da rodada, rebaixamentos são tratados
+antes das promoções.
 
 ### Snapshot
 Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, promotion: [Criterion sem current/met]}`.
@@ -281,7 +310,7 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
 - A chamada acontece **fora do lock do motor e de transação**, com timeout; falha cai no modo local.
 - Antes de gravar, o motor revalida: mesma `sessionId`, o agente existe, o `simTime` não recuou e toda referência
   já era conhecida no `simTime` do contexto. Caminho, autor, `conhecido_em`, status e versão são do backend.
-- Estado: contrato definido; adaptador e ligação no motor **ainda não implementados**.
+- Estado: contrato definido; ligação no motor implementada no modo REPLAY (curada → contexto bounded → adaptador local/otimizado → validação); sem rota HTTP. A nota curada é a única fonte do contexto de pesquisa; `Engine.research` recusa modo LIVE.
 
 ## 10. Modo ao vivo (fase 3; testado só com corretora falsa)
 
@@ -299,7 +328,7 @@ Ganha `round: Round` e `rules {globalLimit, ladder, maxLossPct, cautiousFactor, 
 - Símbolos: agentes e API usam os nomes canônicos; `trading.mt5.symbol-map` traduz para a Exness
   (`BTCUSDm`, `XAUUSDm`, `EURUSDm`, `US500m`; lote mínimo do `US500m` observado: 0.14).
 - `PRICE_BAR` ao vivo continua em barras fechadas. `PRICE_QUOTE` e snapshot `marketPrices` são somente leitura. `symbol` é canônico; `displaySymbol` vem do mapa configurado (ex.: `BTCUSDm`). `price` é o meio entre bid/ask e `change` é diferença absoluta para cotação anterior recebida. `source` identifica adaptador; `time` é horário da cotação. `feed: LIVE` exige cotação recente e adaptador externo verificado em conta DEMO reconciliada. `DELAYED` marca cotação velha ou não verificada; `REPLAY` só usa barras conhecidas até `simTime`. Cotação ausente: preço e variação nulos, `freshness: UNAVAILABLE`.
-- `/snapshot.tournament` no replay expõe apenas agentes reais da fixture atual, seu PnL/saldo virtual, uso de risco e os seis critérios atuais de promoção. Até haver dez participantes cadastrados, `status: ROSTER_INCOMPLETE` e `winnerAgentId: null`; o backend não inventa perfis nem seleciona vencedor. `money: VIRTUAL`, `priceFeed: REPLAY`. Em LIVE o torneio fica `DISABLED_LIVE`, lista vazia; cotações LIVE continuam em `marketPrices` separadas e jamais alimentam este torneio. A promoção normal continua sob os mesmos seis critérios.
+- `/snapshot.tournament` no replay expõe o roster seguro (12 traders + 20 suporte); o torneio lista apenas os `TRADER`s (suporte não opera risco/budgets/ordem) e os seis critérios atuais de promoção. Com os 12 participantes presentes, `status: ROSTER_READY`; `winnerAgentId` permanece `null` até o processo definido pelo backend. `money: VIRTUAL`, `priceFeed: REPLAY`. Em LIVE o torneio fica `DISABLED_LIVE`, lista vazia; cotações LIVE continuam em `marketPrices` separadas e jamais alimentam este torneio. A promoção normal continua sob os mesmos seis critérios.
 - `/agents/{id}/chart` inclui `marketPrice` atual e mantém barras/fills. Os 12 agentes de modo LIVE são três por símbolo configurado (`BTCUSD`, `XAUUSD`, `EURUSD`, `US500`), distribuídos pelos quatro andares. Todos usam o único perfil de estratégia existente, momentum. A ponte única, limites globais e conflito por símbolo permanecem; nenhum limite é elevado.
 - RSS padrão é CoinDesk para CRYPTO; não requer chave e é rotulado `DELAYED`, pois backend consulta a cada 60 s. `TRADING_LIVE_NEWS_FEEDS` aceita `publisher|https-url|MARKET[,MARKET]` separado por `;`; somente HTTPS, sem redirects, com timeout, limite de 256 KiB e XML sem DTD/entidades externas. Notícias incluem URL original, fonte, `publishedAt` e `fetchedAt`; só título e metadados são armazenados. Outros provedores podem exigir API/key/licença; notícia nunca recebe selo LIVE.
 - Hipóteses chegam por `POST /agents/{id}/hypotheses`; exigem `Idempotency-Key`, agente/mercado existentes, até 10 evidências conhecidas, texto simples e caminho gerado pelo backend; emitem `NOTE_CREATED` e `HYPOTHESIS_CREATED`. Sem campos de ordem/risco/andar/caminho.

@@ -38,7 +38,9 @@ export function deskLocalPosition(deskIndex: number, totalOnFloor: number): [num
     const rowCount = Math.ceil(totalOnFloor / columns);
     const column = deskIndex % columns;
     const row = Math.floor(deskIndex / columns);
-    return [-3.3 + column * 2.2, 0, ((rowCount - 1) * 1.8) / 2 - row * 1.8];
+    // 8 desk roster: two rows with enough clearance for each forward-facing chair.
+    const rowSpacing = 2.4;
+    return [-3.3 + column * 2.2, 0, ((rowCount - 1) * rowSpacing) / 2 - row * rowSpacing];
   }
   const startX = -((Math.max(totalOnFloor, 1) - 1) * DESK_SPACING) / 2;
   return [startX + deskIndex * DESK_SPACING, 0, 1];

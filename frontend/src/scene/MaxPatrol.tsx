@@ -14,11 +14,13 @@ export function MaxPatrol({
   y,
   agents,
   desksByFloor,
+  enabled = true,
   onInteractionChange,
 }: {
   y: number;
   agents: Agent[];
   desksByFloor: Record<FloorId, Desk[]>;
+  enabled?: boolean;
   onInteractionChange: (agentId: string | null) => void;
 }) {
   const patrol = useRef<THREE.Group>(null);
@@ -41,9 +43,10 @@ export function MaxPatrol({
 
   useFrame(({ clock }, delta) => {
     const dog = patrol.current;
-    if (!dog) return;
+    if (!dog || !enabled) return;
     const t = clock.getElapsedTime();
-    const frameDelta = Math.min(delta, 1 / 30);
+    // Keep elapsed-time catch-up after a throttled background tab; don't discard missed patrol time.
+    const frameDelta = Math.min(Math.max(delta, 0), 2);
 
     if (interactingAgentId.current && t >= interactionEndsAt.current) {
       interactingAgentId.current = null;
@@ -71,8 +74,9 @@ export function MaxPatrol({
       }
     }
 
-    const waypoint = route.current[0];
-    if (waypoint) {
+    let travelBudget = WALK_SPEED * frameDelta;
+    while (route.current.length && travelBudget > 0) {
+      const waypoint = route.current[0];
       const dx = waypoint.x - dog.position.x;
       const dz = waypoint.z - dog.position.z;
       if (Math.hypot(dx, dz) > 0.015) {
@@ -81,18 +85,20 @@ export function MaxPatrol({
       }
       direction.current.copy(waypoint).sub(dog.position);
       const distance = direction.current.length();
-      const step = WALK_SPEED * frameDelta;
-      if (distance <= step + 0.06) {
+      if (distance <= travelBudget + 0.06) {
+        travelBudget = Math.max(0, travelBudget - distance);
         dog.position.copy(waypoint);
         route.current.shift();
       } else {
-        dog.position.addScaledVector(direction.current, step / distance);
+        dog.position.addScaledVector(direction.current, travelBudget / distance);
+        travelBudget = 0;
       }
-    } else if (nextAgentId.current && !interactingAgentId.current) {
+    }
+    if (!route.current.length && nextAgentId.current && !interactingAgentId.current) {
       interactingAgentId.current = nextAgentId.current;
       interactionEndsAt.current = t + VISIT_SECONDS;
       onInteractionChange(nextAgentId.current);
-    } else if (fallbackStarted.current) {
+    } else if (!route.current.length && fallbackStarted.current) {
       const phase = t * 0.34;
       const nextX = Math.sin(phase) * 2.1;
       const nextZ = 4.15 + Math.cos(phase * 0.7) * 0.42;

@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TvPanel } from "../../src/panels/TvPanel";
 import { api } from "../../src/api/client";
+import { useOfficeStore } from "../../src/store/officeStore";
 
 vi.mock("../../src/api/client", () => ({
   api: { news: vi.fn() },
@@ -16,6 +17,14 @@ afterEach(() => {
 });
 
 describe("TvPanel", () => {
+  it("renders partial feed metadata without crashing when backend sources are absent", async () => {
+    vi.mocked(api.news).mockResolvedValue({ items: [] });
+    useOfficeStore.setState({ newsFeed: { status: "DELAYED" } });
+    render(<TvPanel onPinFloating={vi.fn()} onClose={vi.fn()} />);
+    expect(await screen.findByText(/Feed: DELAYED/)).toBeInTheDocument();
+    expect(screen.getByText(/source details unavailable/)).toBeInTheDocument();
+  });
+
   it("renders headline history with a real http(s) link, and a plain-text headline otherwise", async () => {
     vi.mocked(api.news).mockResolvedValue({
       items: [
@@ -45,7 +54,7 @@ describe("TvPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: /24h news/ }));
     expect(document.querySelector("iframe")).toHaveAttribute(
       "src",
-      expect.stringContaining("youtube-nocookie.com/embed/live_stream?channel=UCIALMKvObZNtJ6AmdCLP7Lg"),
+      expect.stringContaining("youtube-nocookie.com/embed/HvZt-nh9sGg"),
     );
   });
 

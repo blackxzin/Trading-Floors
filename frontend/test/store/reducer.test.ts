@@ -74,6 +74,13 @@ describe("applySnapshot", () => {
     expect(data.mode).toBe("LIVE");
     expect(data.haltReason).toBe("day loss limit reached");
   });
+
+  it("carries the backend tournament roster count and target", () => {
+    const data = applySnapshot(snapshot({ tournament: {
+      mode: "REPLAY", status: "ROSTER_READY", targetParticipants: 12, participantCount: 12,
+    } }));
+    expect(data.tournament).toMatchObject({ participantCount: 12, targetParticipants: 12, status: "ROSTER_READY" });
+  });
 });
 
 describe("reduceEvent", () => {

@@ -261,6 +261,8 @@ public final class Model {
         public String deskId;
         public String state = "NORMAL";
         public String activity = "WORKING";
+        /** TRADER operates risk/budgets/orders; SUPPORT does deterministic research/social work only. */
+        public String role = "TRADER";
         public String strategyId;
         public String symbol;
         public String displaySymbol;

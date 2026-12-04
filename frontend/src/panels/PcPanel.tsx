@@ -4,6 +4,8 @@ import type { AgentChart, AgentDetail, RawFill } from "../api/types";
 import { useOfficeStore } from "../store/officeStore";
 import { quoteAgeSeconds, quoteDisplayState } from "../api/quoteStatus";
 import { Panel } from "./Panel";
+import { AgentResearchAction } from "./AgentResearchAction";
+import { TradingViewChart } from "./TradingViewChart";
 
 export function lastDecisionText(d: AgentDetail["lastDecision"]): string {
   return d || "none yet";
@@ -64,6 +66,7 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
   const [error, setError] = useState<string | null>(null);
   const [chartError, setChartError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const isTrader = detail?.agent.role === "TRADER";
 
   useEffect(() => { const timer = window.setInterval(() => setQuoteNow(Date.now()), 5_000); return () => window.clearInterval(timer); }, []);
 
@@ -86,7 +89,7 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
   }, [agentId, retryToken]);
 
   useEffect(() => {
-    const symbol = detail?.agent.symbol;
+    const symbol = detail?.agent.role === "TRADER" ? detail.agent.symbol : undefined;
     if (!symbol) return;
     let cancelled = false;
     const loadChart = () => api.agentChart(agentId, symbol)
@@ -117,10 +120,13 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
         <>
           <b className="panel-title">{detail.agent.name}</b>
           <p>
-            {detail.agent.symbol || detail.agent.specialty} · session P&amp;L {detail.agent.sessionPnl} · state{" "}
-            {detail.agent.state.toLowerCase()}
+            {detail.agent.role === "TRADER" ? "Trader" : detail.agent.role === "SUPPORT" ? "Support · no execution" : "Role unavailable · trading data hidden"}
+            {detail.agent.role === "TRADER" && <> · {detail.agent.symbol || detail.agent.specialty} · session P&amp;L {detail.agent.sessionPnl}</>}
+            {detail.agent.role === "SUPPORT" && <> · {detail.agent.specialty} · no trading budget, positions, or orders</>}
+            {detail.agent.role !== "TRADER" && detail.agent.role !== "SUPPORT" && <> · {detail.agent.specialty}</>}
+            {" · state "}{detail.agent.state.toLowerCase()}
           </p>
-          {(() => {
+          {isTrader && (() => {
             const quote = (detail.agent.symbol ? marketPrices[detail.agent.symbol] : undefined) ?? chart?.marketPrice;
             const state = quoteDisplayState(quote ?? undefined, mode, quoteNow);
             const age = quoteAgeSeconds(quote ?? undefined, mode, quoteNow);
@@ -139,13 +145,16 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
               {isRookie(detail.agent) ? "open rookie research" : "open vault note"}
             </button>
           )}
-          <section>
+          <AgentResearchAction agentId={agentId} agentName={detail.agent.name} mode={mode} onOpenNote={onOpenNote} />
+          {isTrader && <section>
             <b>budget</b>
             <p>
-              limit {detail.budget.limit} · balance {detail.budget.balance} · max loss {detail.budget.maxLoss ?? "–"}
+              {detail.budget
+                ? `limit ${detail.budget.limit} · balance ${detail.budget.balance} · max loss ${detail.budget.maxLoss ?? "–"}`
+                : "Trading budget unavailable from backend."}
             </p>
-          </section>
-          <section>
+          </section>}
+          {isTrader && <section>
             <b>promotion criteria</b>
             <ul aria-label="promotion criteria checklist">
               {detail.criteria.map((c) => (
@@ -154,7 +163,7 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
                 </li>
               ))}
             </ul>
-          </section>
+          </section>}
           <section>
             <b>state history</b>
             <ul>
@@ -167,7 +176,7 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
               {detail.stateHistory.length === 0 && <li>no state changes yet</li>}
             </ul>
           </section>
-          <section>
+          {isTrader && <section>
             <b>orders</b>
             <ul>
               {detail.orders.slice(0, 10).map((o) => (
@@ -177,8 +186,8 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
               ))}
               {detail.orders.length === 0 && <li>none yet</li>}
             </ul>
-          </section>
-          <section>
+          </section>}
+          {isTrader && <section>
             <b>chart</b>
             {!chart && !chartError && detail.agent.symbol && <p>loading…</p>}
             {chartError && (
@@ -192,17 +201,29 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
             {chart && (() => {
               const fills = chart.fills.map(normalizeFill);
               const lastBar = chart.bars.at(-1);
+              const chartQuote = chart.marketPrice ?? (detail.agent.symbol ? marketPrices[detail.agent.symbol] : undefined);
+              const chartState = chartQuote
+                ? quoteDisplayState(chartQuote, mode, quoteNow)
+                : mode === "REPLAY" && lastBar?.feed === "REPLAY" ? "REPLAY" : "UNAVAILABLE";
+              const quoteTime = chartQuote?.time && Number.isFinite(Date.parse(chartQuote.time))
+                ? new Date(chartQuote.time).toLocaleString()
+                : "time unavailable";
               return (
                 <>
+                  <figure className="market-chart">
+                    <figcaption className="market-quote-readout">
+                      Backend chart · {chartState} · source {chartQuote?.source ?? "unavailable"} · quote time {quoteTime}
+                    </figcaption>
+                    <PriceChart bars={chart.bars} />
+                  </figure>
                   <p className="market-quote-readout">
                     {lastBar
-                      ? `Last closed bar · ${detail.agent.symbol} ${lastBar.close} · ${lastBar.feed ?? "source unknown"} · bar time ${Number.isFinite(Date.parse(lastBar.time)) ? new Date(lastBar.time).toLocaleString() : "time unavailable"} · exact current quote unavailable`
+                      ? `Last closed bar · ${detail.agent.symbol} ${lastBar.close} · ${lastBar.feed ?? "source unknown"} · bar time ${Number.isFinite(Date.parse(lastBar.time)) ? new Date(lastBar.time).toLocaleString() : "time unavailable"} · ${chartQuote ? "current quote shown above" : "exact current quote unavailable"}`
                       : `No price bars available for ${detail.agent.symbol}; current quote unavailable.`}
                   </p>
                   <p className="panel-sparkline">
                     {chart.bars.length === 0 ? "no bars yet" : chart.bars.slice(-20).map((b) => b.close).join(" → ")}
                   </p>
-                  <PriceChart bars={chart.bars} />
                   <b>execution cost</b>
                   <ul>
                     {fills.slice(-10).map((f) => (
@@ -218,7 +239,8 @@ export function PcPanel({ agentId, onOpenNote, onClose }: { agentId: string; onO
                 </>
               );
             })()}
-          </section>
+            {detail.agent.symbol && <TradingViewChart symbol={detail.agent.symbol} />}
+          </section>}
         </>
       )}
     </Panel>

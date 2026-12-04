@@ -45,9 +45,9 @@ export function LiveStatusBar() {
       </span>
       {primary && (
         <span className="live-broker">
-          {primary.broker.toLowerCase()} · {primary.connected ? "bridge up" : "bridge down"} ·{" "}
-          {primary.accountMode.toLowerCase()} · {primary.stateCertain ? "reconciled" : "unreconciled"} ·{" "}
-          {primary.acceptingOrders ? "accepting orders" : "orders blocked"}
+          {isLive
+            ? `${primary.broker.toLowerCase()} · ${primary.connected ? "bridge up" : "bridge down"} · ${primary.accountMode.toLowerCase()} · ${primary.stateCertain ? "reconciled" : "unreconciled"} · ${primary.acceptingOrders ? "accepting orders" : "orders blocked"}`
+            : "simulator · virtual orders only · no live broker orders"}
         </span>
       )}
       <button type="button" disabled={busy} aria-pressed={paused} onClick={togglePause}>

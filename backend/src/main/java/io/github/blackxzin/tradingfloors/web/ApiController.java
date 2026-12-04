@@ -6,8 +6,10 @@ import io.github.blackxzin.tradingfloors.engine.Engine;
 import io.github.blackxzin.tradingfloors.engine.InvalidRequest;
 import io.github.blackxzin.tradingfloors.engine.Store;
 import io.github.blackxzin.tradingfloors.engine.Model;
+import io.github.blackxzin.tradingfloors.integration.ai.LlmResult;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +25,10 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.function.Consumer;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -31,6 +37,7 @@ public class ApiController {
     private final Engine engine;
     private final Store store;
     private final ObjectMapper mapper;
+    private final ConcurrentMap<String, CompletableFuture<Store.Saved>> researchInFlight = new ConcurrentHashMap<>();
 
     public ApiController(Engine engine, Store store, ObjectMapper mapper) {
         this.engine = engine;
@@ -58,6 +65,15 @@ public class ApiController {
     @GetMapping("/snapshot")
     ResponseEntity<String> snapshot() {
         return body(200, engine.snapshot());
+    }
+
+    /** Downloadable Markdown report, generated on demand in memory; no filesystem writes. */
+    @GetMapping(value = "/reports/dog", produces = "text/markdown;charset=UTF-8")
+    ResponseEntity<byte[]> dogReport(@RequestParam Instant from, @RequestParam Instant to) {
+        byte[] report = engine.dogReport(from, to).getBytes(StandardCharsets.UTF_8);
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_TYPE, "text/markdown;charset=UTF-8")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=dog-patrol-report.md")
+                .body(report);
     }
 
     @GetMapping("/agents/{id}")
@@ -147,6 +163,53 @@ public class ApiController {
                 throw new NotFound();
             }
         });
+    }
+
+    /** Read-only research result; no caller-provided prompt, context, path or risk fields. */
+    @PostMapping("/agents/{id}/research")
+    ResponseEntity<String> research(@PathVariable String id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, HttpServletRequest request)
+            throws IOException {
+        if (key == null || key.isBlank() || key.length() > 200) {
+            return body(400, Problem.json(400, "IDEMPOTENCY_KEY", "Header Idempotency-Key obrigatório."));
+        }
+        byte[] raw = request.getInputStream().readNBytes(LocalOnlyFilter.MAX_BODY + 1);
+        if (raw.length > LocalOnlyFilter.MAX_BODY) {
+            return body(413, Problem.json(413, "BODY_TOO_LARGE", "Corpo acima de 16 KiB."));
+        }
+        if (raw.length != 0) {
+            throw new InvalidRequest("Pesquisa não aceita corpo.");
+        }
+        String requestHash = hash(request.getRequestURI());
+        var saved = store.idempotent(key);
+        if (saved.isPresent()) {
+            return saved.get().requestHash().equals(requestHash) ? body(saved.get().status(), saved.get().response())
+                    : body(409, Problem.json(409, "IDEMPOTENCY_CONFLICT", "Chave já usada com outro pedido."));
+        }
+        CompletableFuture<Store.Saved> pending = new CompletableFuture<>();
+        CompletableFuture<Store.Saved> active = researchInFlight.putIfAbsent(key, pending);
+        if (active != null) {
+            Store.Saved result;
+            try {
+                result = active.join();
+            } catch (CompletionException e) {
+                throw new IllegalStateException("Pesquisa idempotente concorrente falhou.", e.getCause());
+            }
+            return result.requestHash().equals(requestHash) ? body(result.status(), result.response())
+                    : body(409, Problem.json(409, "IDEMPOTENCY_CONFLICT", "Chave já usada com outro pedido."));
+        }
+        try {
+            LlmResult result = engine.research(id);
+            Store.Saved completed = new Store.Saved(requestHash, 200, write(result));
+            store.remember(key, completed);
+            pending.complete(completed);
+            return body(completed.status(), completed.response());
+        } catch (RuntimeException e) {
+            pending.completeExceptionally(e);
+            throw e;
+        } finally {
+            researchInFlight.remove(key, pending);
+        }
     }
 
     /** Agent research only: backend owns identity, market, timestamp, note path and all trading risk fields. */

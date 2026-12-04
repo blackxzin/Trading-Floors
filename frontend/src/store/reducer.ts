@@ -17,6 +17,7 @@ import type {
   Round,
   Rules,
   Snapshot,
+  TournamentSummary,
   WsEnvelope,
 } from "../api/types";
 
@@ -33,6 +34,7 @@ export interface OfficeData {
   globalPause: { paused: boolean; reason?: string } | null;
   // Section 10: the real live/replay badge source (absent on older/replay-only backends → REPLAY).
   mode: "REPLAY" | "LIVE";
+  tournament: TournamentSummary | null;
   // Why the backend itself refuses to lift the pause; stays set across /trading/resume while the
   // cause lasts. No dedicated event documented yet, so it only moves on a new snapshot/resync.
   haltReason: string | null;
@@ -64,6 +66,7 @@ export function emptyOfficeData(): OfficeData {
     replay: null,
     globalPause: null,
     mode: "REPLAY",
+    tournament: null,
     haltReason: null,
     account: null,
     marketPrices: {},
@@ -90,6 +93,7 @@ export function applySnapshot(snap: Snapshot): OfficeData {
     replay: snap.replay,
     globalPause: { paused: snap.globalPause },
     mode: snap.mode ?? "REPLAY",
+    tournament: snap.tournament ?? null,
     haltReason: snap.haltReason ?? null,
     account: snap.account,
     marketPrices: byId(snap.marketPrices ?? [], (price) => price.symbol),

@@ -13,6 +13,8 @@ export type Feed = "LIVE" | "DELAYED" | "REPLAY";
 export interface Agent {
   agentId: string;
   name: string;
+  /** Canonical roster role from backend; absent/unknown role must not be inferred in UI. */
+  role?: "TRADER" | "SUPPORT";
   personality: string;
   specialty: Market;
   floor: Floor;
@@ -94,15 +96,22 @@ export interface AgentNoteMetadata {
 }
 
 export interface NewsFeedStatus {
-  status: "OK" | "DELAYED" | "UNAVAILABLE" | "NOT_CONFIGURED" | string;
-  checkedAt: string;
-  pollIntervalSeconds: number;
-  sources: { source: string; status: string; checkedAt: string }[];
+  status?: "OK" | "DELAYED" | "UNAVAILABLE" | "NOT_CONFIGURED" | string;
+  checkedAt?: string;
+  pollIntervalSeconds?: number;
+  sources?: { source: string; status: string; checkedAt: string }[];
 }
 
 export interface Ref {
   kind: "NEWS" | "CHART" | "ORDER" | "HYPOTHESIS" | "BACKTEST" | "NOTE" | "CALL";
   id: string;
+}
+
+/** Typed RESEARCH result from POST /agents/{id}/research; backend validates refs as NEWS or NOTE. */
+export interface AgentResearch {
+  title: string;
+  text: string;
+  refs: { kind: "NEWS" | "NOTE"; id: string }[];
 }
 
 export type PhoneKind = "DESK" | "LOUNGE";
@@ -329,6 +338,15 @@ export interface Snapshot {
   news: News[];
   messages: Message[];
   calls: Call[];
+  tournament?: TournamentSummary;
+}
+
+export interface TournamentSummary {
+  mode: string;
+  status: string;
+  targetParticipants: number;
+  participantCount: number;
+  winnerAgentId?: string | null;
 }
 
 export interface ChartBar {
@@ -357,8 +375,9 @@ export interface AgentChart {
 
 export interface AgentDetail {
   agent: Agent;
-  portfolio: Portfolio;
-  budget: Budget;
+  // Backend omits trading state for SUPPORT roster members.
+  portfolio: Portfolio | null;
+  budget: Budget | null;
   budgetHistory: BudgetHistoryEntry[];
   stateHistory: StateHistoryEntry[];
   criteria: Criterion[];

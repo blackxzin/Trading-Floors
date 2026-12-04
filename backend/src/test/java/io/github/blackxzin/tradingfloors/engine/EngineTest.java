@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.blackxzin.tradingfloors.broker.SimulatorBroker;
+import io.github.blackxzin.tradingfloors.integration.ai.LlmAdapter;
+import io.github.blackxzin.tradingfloors.integration.ai.LlmContext;
+import io.github.blackxzin.tradingfloors.integration.ai.LlmResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,14 +22,50 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class EngineTest extends EngineTestSupport {
+
+    private void assertPromotionVacancyFilledOnce(Engine e, String promotionId) {
+        long rookies = events(e, "ROOKIE_JOINED").stream()
+                .filter(x -> promotionId.equals(x.at("/data/promotionId").asText())).count();
+        long waitingAgents = events(e, "AGENT_DEMOTED").stream()
+                .filter(x -> promotionId.equals(x.at("/data/promotionId").asText())).count();
+        long supportMoves = events(e, "SUPPORT_RELOCATED").stream()
+                .filter(x -> promotionId.equals(x.at("/data/promotionId").asText())).count();
+        assertTrue(rookies + waitingAgents <= 1, "at most one waiting trader or rookie fills the Lab seat");
+        assertTrue(supportMoves <= 1, "at most one support agent moves per promotion");
+        assertEquals(1, Math.max(rookies + waitingAgents, supportMoves),
+                "promotion fills vacancy with a waiting trader, support relocation, or one roster-bounded rookie");
+    }
+
+    private long rookieCount(Engine e) {
+        return events(e, "ROOKIE_JOINED").size();
+    }
+
+    private void assertRosterHasUniqueDesksAndSupportHasNoTradingState(Engine e) {
+        JsonNode snapshot = json(e.snapshot());
+        List<String> deskIds = new ArrayList<>();
+        for (JsonNode agent : snapshot.get("agents")) {
+            String agentId = agent.get("agentId").asText();
+            String deskId = agent.get("deskId").asText();
+            assertFalse(deskIds.contains(deskId), "desk shared: " + deskId + " by " + agentId);
+            deskIds.add(deskId);
+            if ("SUPPORT".equals(agent.get("role").asText())) {
+                JsonNode detail = json(e.agentDetail(agentId));
+                assertTrue(detail.get("budget").isNull(), agentId + " support has no budget");
+                assertTrue(detail.get("portfolio").isNull(), agentId + " support has no portfolio");
+            }
+        }
+        assertEquals(32, snapshot.get("agents").size());
+    }
 
     /** A new engine over the same database and vault is a server restart. */
     Engine engine() {
@@ -40,35 +79,284 @@ class EngineTest extends EngineTestSupport {
         JsonNode snapshot = json(e.snapshot());
         JsonNode tournament = snapshot.get("tournament");
         assertEquals("REPLAY", tournament.get("mode").asText());
-        assertEquals("ROSTER_INCOMPLETE", tournament.get("status").asText());
+        assertEquals("ROSTER_READY", tournament.get("status").asText());
         assertEquals("VIRTUAL", tournament.get("money").asText());
         assertEquals("REPLAY", tournament.get("priceFeed").asText());
-        assertEquals(10, tournament.get("targetParticipants").asInt());
-        assertEquals(4, tournament.get("participantCount").asInt());
-        assertEquals(snapshot.get("agents").size(), tournament.get("participants").size());
+        assertEquals(12, tournament.get("targetParticipants").asInt());
+        assertEquals(12, tournament.get("participantCount").asInt());
+        assertEquals(12, tournament.get("participants").size());
         assertTrue(tournament.get("winnerAgentId").isNull());
         for (JsonNode participant : tournament.get("participants")) {
+            boolean lead = List.of("agt_crypto", "agt_gold", "agt_forex", "agt_index")
+                    .contains(participant.get("agentId").asText());
             assertEquals(6, participant.get("promotionCriteria").size());
+            if (lead) {
+                assertEquals("100.00", participant.at("/leadReadiness/requiredNetVirtualPnlAfterCosts").asText());
+                assertFalse(participant.at("/leadReadiness/ready").asBoolean());
+                assertFalse(participant.at("/leadReadiness/liveActivation").asBoolean());
+            }
             assertTrue(snapshot.get("agents").toString().contains(participant.get("agentId").asText()));
         }
     }
 
     @Test
-    void fullReplayPromotesOnceAndHiresOneRookie() {
+    void testedLeadProfilePropagatesOnlyAfterSixChecksAndHundredNetVirtualPnl() throws Exception {
         Engine e = engine();
-        assertEquals(4, json(e.snapshot()).get("agents").size());
+        var field = Engine.class.getDeclaredField("world");
+        field.setAccessible(true);
+        Model.World world = (Model.World) field.get(e);
+        Model.Agent lead = world.agent("agt_crypto");
+        String testedProfile = "str_tested_btc_v2";
+        lead.strategyId = testedProfile;
+        Model.Portfolio portfolio = world.portfolios.get(lead.agentId);
+        portfolio.realizedPnl = new BigDecimal("101.00");
+        portfolio.fees = new BigDecimal("1.00");
+        world.records.get(lead.agentId).closedTrades = 3;
+        world.budgets.get(lead.agentId).approvedStreak = 2;
+        Model.TestRun oos = new Model.TestRun();
+        oos.testId = "oos-lead";
+        oos.strategyId = testedProfile;
+        oos.passed = true;
+        world.tests.add(oos);
+        assertTrue(e.promote(lead.agentId, "ready-lead"));
+        JsonNode propagated = events(e, "STRATEGY_PROFILE_PROPAGATED").get(0);
+        assertEquals("BTCUSD", propagated.at("/data/symbol").asText());
+        assertEquals(testedProfile, propagated.at("/data/profileId").asText());
+        assertEquals("100.00", propagated.at("/data/netVirtualPnlAfterCosts").asText());
+        assertEquals(List.of("agt_crypto_2", "agt_crypto_3"),
+                mapper.convertValue(propagated.at("/data/peerAgentIds"), mapper.getTypeFactory()
+                        .constructCollectionType(List.class, String.class)));
+        assertEquals(testedProfile, json(e.snapshot()).get("agents").findValuesAsText("strategyId")
+                .stream().filter(testedProfile::equals).findFirst().orElseThrow());
+    }
+
+    @Test
+    void replayRosterKeepsSupportOutOfTradingAndTheTournamentCountsOnlyTraders() {
+        Engine e = engine();
+        JsonNode snapshot = json(e.snapshot());
+        JsonNode agents = snapshot.get("agents");
+        List<JsonNode> agentList = new ArrayList<>();
+        agents.forEach(agentList::add);
+        assertEquals(32, agentList.size());
+        long traders = agentList.stream().filter(a -> "TRADER".equals(a.get("role").asText())).count();
+        long support = agentList.stream().filter(a -> "SUPPORT".equals(a.get("role").asText())).count();
+        assertEquals(12, traders);
+        assertEquals(20, support);
+        for (JsonNode a : agentList) {
+            JsonNode detail = json(e.agentDetail(a.get("agentId").asText()));
+            if ("SUPPORT".equals(a.get("role").asText())) {
+                assertTrue(detail.get("budget").isNull(), a.get("agentId").asText() + " support keeps no budget");
+                assertTrue(detail.get("portfolio").isNull(), a.get("agentId").asText() + " support keeps no portfolio");
+                assertTrue(detail.get("criteria").isArray(), a.get("agentId").asText() + " criteria are not applicable");
+                assertEquals(0, detail.get("criteria").size(), a.get("agentId").asText() + " has no trader criteria");
+            } else {
+                assertNotNull(detail.get("budget"), a.get("agentId").asText() + " trader keeps budget");
+                assertNotNull(detail.get("portfolio"), a.get("agentId").asText() + " trader keeps portfolio");
+            }
+        }
+        assertFalse(e.promote("agt_support_crypto_1", "support-evaluation"),
+                "SUPPORT promotion must be rejected before accessing trader portfolio or budget");
+        JsonNode tournament = json(e.snapshot()).get("tournament");
+        assertEquals(12, tournament.get("participantCount").asInt());
+        assertEquals(12, tournament.get("participants").size());
+    }
+
+    @Test
+    void replayLayoutHasThreeTradersAndFiveSupportOnEachOfFourFloors() {
+        JsonNode snapshot = json(engine().snapshot());
+        for (String floor : Engine.FLOORS) {
+            List<JsonNode> occupants = new ArrayList<>();
+            snapshot.get("agents").forEach(agent -> {
+                if (floor.equals(agent.get("floor").asText())) {
+                    occupants.add(agent);
+                }
+            });
+            assertEquals(8, occupants.size(), floor + " occupants");
+            assertEquals(3, occupants.stream().filter(a -> "TRADER".equals(a.get("role").asText())).count(),
+                    floor + " traders");
+            assertEquals(5, occupants.stream().filter(a -> "SUPPORT".equals(a.get("role").asText())).count(),
+                    floor + " support");
+            assertEquals(8, java.util.stream.StreamSupport.stream(snapshot.get("desks").spliterator(), false)
+                    .filter(d -> floor.equals(d.get("floor").asText())).count(), floor + " desks");
+        }
+    }
+
+    @Test
+    void supportCannotBeEvaluatedOrPromoted() {
+        Store sharedStore = store();
+        Engine e = new Engine(sharedStore, Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC());
+        Model.Agent support = sharedStore.latest().orElseThrow().agent("agt_support_crypto_1");
+
+        assertDoesNotThrow(() -> e.evaluate(support));
+        assertFalse(e.promote(support.agentId, "support-evaluation"));
+        assertTrue(events(e, "PROMOTION_EVALUATED").stream()
+                .noneMatch(event -> "agt_support_crypto_1".equals(event.get("agentId").asText())));
+    }
+
+    @Test
+    void replayPoolFundsTwelveTwoHundredDollarBudgetsAndCapsEachLossAtNinety() {
+        assertEquals(new BigDecimal("2400.00"), Engine.SIMULATED_BALANCE);
+        Model.Rules rules = new Model.Rules();
+        rules.initialLimit = new BigDecimal("200.00");
+        rules.globalLimit = new BigDecimal("2400.00");
+        rules.ladder = List.of(new BigDecimal("200.00"));
+        rules.maxLossPct = new BigDecimal("0.45");
+        rules.promotionBonus = BigDecimal.ZERO;
+        rules.validate(Engine.SIMULATED_BALANCE, 12);
+        assertEquals(new BigDecimal("90.0000"), rules.initialLimit.multiply(rules.maxLossPct));
+        assertThrows(IllegalStateException.class, () -> rules.validate(new BigDecimal("1800.00"), 12),
+                "12 × $200 must not be funded by the user's historical $1,800 replay balance");
+    }
+
+    @Test
+    void supportOrdersAreRejectedBeforeRiskOrBrokerPaths() {
+        Engine e = engine();
+        Model.Order order = e.placeOrder("agt_support_crypto_1", "BUY", new BigDecimal("0.001"));
+        assertEquals("REJECTED", order.status);
+        assertEquals("SUPPORT", order.rejection.code());
+    }
+
+    @Test
+    void curatedResearchNoteReachesTheValidatedResearchResultAndSupportCannotTrade() throws IOException {
+        Path curated = vaultDir.resolve("Notas/Trading-Floors");
+        Files.createDirectories(curated);
+        Files.writeString(curated.resolve("Research-BTC.md"), "# BTC source notes\nValidated BTC evidence.");
+        Files.writeString(curated.resolve("Research-XAU.md"), "GOLD-ONLY-SECRET-MARKER");
+        List<LlmContext> contexts = new ArrayList<>();
+        LlmAdapter adapter = new LlmAdapter() {
+            @Override
+            public LlmResult generate(LlmContext context) {
+                contexts.add(context);
+                return new LlmResult.Research("Curadoria", "Resumo da nota curada.", List.of(new LlmResult.Ref("NOTE",
+                        Engine.CURATED_RESEARCH_NOTE)));
+            }
+        };
+        Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(),
+                new Model.Rules(), null, adapter, vaultDir);
+        assertThrows(InvalidRequest.class, () -> e.research("agt_crypto_2"),
+                "only the designated asset lead may invoke assisted research");
+        assertEquals(0, contexts.size(), "non-lead agents must not call the assistant");
+        LlmResult result = e.research("agt_crypto");
+        assertNotNull(result);
+        assertEquals(1, contexts.size());
+        LlmContext context = contexts.get(0);
+        assertEquals(e.sessionId(), context.sessionId());
+        assertEquals(LlmContext.Task.RESEARCH, context.task());
+        assertEquals("CRYPTO", context.market());
+        assertEquals(2, context.notes().size());
+        LlmContext.Note note = context.notes().get(0);
+        assertEquals(Engine.CURATED_RESEARCH_NOTE, note.noteRef());
+        assertFalse(note.markdown().isBlank());
+        assertTrue(note.markdown().length() <= 8_000);
+        assertTrue(note.markdown().contains("Validated BTC evidence"));
+        assertFalse(context.notes().toString().contains("GOLD-ONLY-SECRET-MARKER"));
+        assertTrue(context.notes().stream().anyMatch(n -> n.noteRef().equals("REPLAY_EVIDENCE:BTCUSD")
+                && n.markdown().contains("source=fixtures/v1")
+                && n.markdown().contains("Only this lead's virtual results")));
+        assertInstanceOf(LlmResult.Research.class, result);
+        assertEquals("Curadoria", ((LlmResult.Research) result).title());
+
+        Engine support = engine();
+        Model.Order order = support.placeOrder("agt_support_crypto_1", "BUY", new BigDecimal("0.001"));
+        assertEquals("REJECTED", order.status);
+        assertEquals("SUPPORT", order.rejection.code());
+
+        Engine live = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(),
+                new Model.Rules(), new LiveSettings(List.of("LAB"), List.of("BTCUSD"), new BigDecimal("5"),
+                        new BigDecimal("60"), Duration.ofMinutes(1), Duration.ofMinutes(3), Duration.ofMinutes(2),
+                        Map.of("BTCUSD", "BTCUSDm"), new BigDecimal("200.00"), new BigDecimal("90.00")), adapter);
+        assertThrows(InvalidRequest.class, () -> live.research("agt_crypto"));
+    }
+
+    @Test
+    void marketResearchNoteReadIsExactBoundedAndSymlinkSafe() throws IOException {
+        Path curated = vaultDir.resolve("Notas/Trading-Floors");
+        Files.createDirectories(curated);
+        Files.writeString(curated.resolve("Research-BTC.md"), "btc-only");
+        Files.writeString(curated.resolve("Research-XAU.md"), "xau-only");
+        Files.writeString(curated.resolve("Research-EURUSD.md"), "e".repeat(8_193));
+        Files.writeString(curated.resolve("outside.md"), "outside");
+        Files.createSymbolicLink(curated.resolve("Research-US500.md"), curated.resolve("outside.md"));
+        Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(),
+                new Model.Rules(), null, null, vaultDir);
+        assertEquals("btc-only", e.curatedResearch("agt_crypto"));
+        assertEquals("xau-only", e.curatedResearch("agt_gold"));
+        assertEquals("", e.curatedResearch("agt_forex"), "oversized exact market note fails closed");
+        assertEquals("", e.curatedResearch("agt_index"), "symlinked exact market note fails closed");
+        assertEquals("", e.curatedResearch("agt_crypto_2"), "non-lead has no note path");
+    }
+
+    @Test
+    void eachLeadReceivesOnlyItsExactMarketNoteAndResearchTextStaysBounded() throws IOException {
+        Path curated = vaultDir.resolve("Notas/Trading-Floors");
+        Files.createDirectories(curated);
+        Map<String, String> filenames = Map.of("agt_crypto", "Research-BTC.md", "agt_gold", "Research-XAU.md",
+                "agt_forex", "Research-EURUSD.md", "agt_index", "Research-US500.md");
+        Map<String, String> markers = Map.of("agt_crypto", "MARKER_BTC", "agt_gold", "MARKER_XAU",
+                "agt_forex", "MARKER_EURUSD", "agt_index", "MARKER_US500");
+        for (String id : filenames.keySet()) Files.writeString(curated.resolve(filenames.get(id)), markers.get(id));
+        Files.writeString(curated.resolve("Research-Gates.md"), "MARKER_GATES_MUST_NOT_ENTER_CONTEXT");
+        List<LlmContext> seen = new ArrayList<>();
+        LlmAdapter adapter = context -> {
+            seen.add(context);
+            return new LlmResult.Research("Market evidence", "Short factual summary.", List.of());
+        };
+        Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir),
+                new SimulatorBroker(new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE), Clock.systemUTC(),
+                new Model.Rules(), null, adapter, vaultDir);
+        for (String id : filenames.keySet()) e.research(id);
+        assertEquals(4, seen.size());
+        for (int i = 0; i < seen.size(); i++) {
+            LlmContext context = seen.get(i);
+            String id = context.agentId();
+            String expected = markers.get(id);
+            assertEquals("Trading-Floors/" + filenames.get(id), context.notes().get(0).noteRef());
+            assertTrue(context.notes().get(0).markdown().contains(expected));
+            assertFalse(context.notes().toString().contains("MARKER_GATES_MUST_NOT_ENTER_CONTEXT"));
+            for (var entry : markers.entrySet()) {
+                if (!entry.getKey().equals(id)) assertFalse(context.notes().get(0).markdown().contains(entry.getValue()));
+            }
+            int totalResearchChars = context.notes().stream().mapToInt(n -> n.markdown().length()).sum()
+                    + context.news().stream().mapToInt(n -> n.newsId().length() + n.headline().length()
+                            + n.summary().length() + n.source().length()).sum();
+            assertTrue(totalResearchChars <= 8_000, "all note and news text stays within request budget");
+            assertTrue(context.notes().stream().anyMatch(n -> n.markdown().contains("source=fixtures/v1")));
+        }
+    }
+
+    @Test
+    void fullReplayPromotesOnceWithoutGrowingRosterOrSharingDesks() {
+        Engine e = engine();
+        assertEquals(32, json(e.snapshot()).get("agents").size());
+        JsonNode beforePromotion = json(e.snapshot());
         e.step(1000);
 
         JsonNode snapshot = json(e.snapshot());
         assertEquals("FINISHED", snapshot.at("/replay/status").asText());
         assertEquals(1, events(e, "AGENT_PROMOTED").size());
-        assertEquals(1, events(e, "ROOKIE_JOINED").size());
-        assertEquals(5, snapshot.get("agents").size());
         JsonNode promoted = events(e, "AGENT_PROMOTED").get(0);
+        String promotionId = promoted.at("/data/promotionId").asText();
+        assertPromotionVacancyFilledOnce(e, promotionId);
+        assertEquals(32, snapshot.get("agents").size(), "promotion reuses the bounded roster");
+        assertEquals(0, rookieCount(e), "promotion must relocate support, not grow the roster");
+        String targetDesk = promoted.at("/data/toDeskId").asText();
+        JsonNode supportAtTarget = null;
+        for (JsonNode agent : beforePromotion.get("agents")) {
+            if (targetDesk.equals(agent.at("/deskId").asText())) {
+                assertEquals("SUPPORT", agent.at("/role").asText(), "promotion may use a SUPPORT desk only");
+                supportAtTarget = agent;
+            }
+        }
+        assertNotNull(supportAtTarget, "the promoted agent takes an occupied support seat");
+        String relocatedSupportId = supportAtTarget.get("agentId").asText();
+        assertNotEquals(targetDesk, json(e.agentDetail(relocatedSupportId)).at("/agent/deskId").asText(),
+                "support vacates the desk claimed by the promoted trader");
+        assertRosterHasUniqueDesksAndSupportHasNoTradingState(e);
         assertEquals("agt_crypto", promoted.get("agentId").asText());
-        JsonNode rookie = events(e, "ROOKIE_JOINED").get(0).at("/data/agent");
-        assertEquals(promoted.at("/data/fromDeskId").asText(), rookie.get("deskId").asText());
-        assertEquals("SILVER", rookie.get("specialty").asText());
         assertFalse(events(e, "NEWS_RECEIVED").isEmpty());
         assertFalse(events(e, "MESSAGE_POSTED").isEmpty());
         assertTrue(events(e, "TEST_FINISHED").stream().anyMatch(x -> x.at("/data/test/passed").asBoolean()));
@@ -104,8 +392,10 @@ class EngineTest extends EngineTestSupport {
         Engine restarted = engine();
         assertFalse(restarted.promote("agt_crypto", evaluation));
         assertEquals(seq, restarted.lastSeq());
-        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
-        assertEquals(5, json(restarted.snapshot()).get("agents").size());
+        String promotionId = events(restarted, "AGENT_PROMOTED").get(0).at("/data/promotionId").asText();
+        assertPromotionVacancyFilledOnce(restarted, promotionId);
+        assertEquals(32, json(restarted.snapshot()).get("agents").size());
+        assertRosterHasUniqueDesksAndSupportHasNoTradingState(restarted);
     }
 
     @Test
@@ -125,7 +415,8 @@ class EngineTest extends EngineTestSupport {
         assertEquals(before.at("/replay/simTime"), after.at("/replay/simTime"));
         restarted.step(1000);
         assertEquals(1, events(restarted, "AGENT_PROMOTED").size());
-        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
+        String promotionId = events(restarted, "AGENT_PROMOTED").get(0).at("/data/promotionId").asText();
+        assertPromotionVacancyFilledOnce(restarted, promotionId);
     }
 
     @Test
@@ -139,19 +430,20 @@ class EngineTest extends EngineTestSupport {
         assertThrows(IllegalStateException.class, () -> e.step(72));
         long committedSeq = store().eventsAfter(sessionId, 0).getLast().seq();
         assertEquals(1, events(e, "AGENT_PROMOTED").size());
-        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+        String promotionId = events(e, "AGENT_PROMOTED").get(0).at("/data/promotionId").asText();
+        assertPromotionVacancyFilledOnce(e, promotionId);
 
         Engine restarted = engine();
         assertEquals(sessionId, restarted.sessionId());
         assertEquals(committedSeq, restarted.lastSeq());
-        assertEquals(5, json(restarted.snapshot()).get("agents").size());
+        assertEquals(32, json(restarted.snapshot()).get("agents").size());
+        assertRosterHasUniqueDesksAndSupportHasNoTradingState(restarted);
         assertEquals(1, events(restarted, "AGENT_PROMOTED").size());
-        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
+        assertPromotionVacancyFilledOnce(restarted, promotionId);
         String evaluationId = events(restarted, "PROMOTION_EVALUATED").stream()
                 .filter(x -> x.at("/data/eligible").asBoolean())
                 .findFirst().orElseThrow().at("/data/evaluationId").asText();
         assertFalse(restarted.promote("agt_crypto", evaluationId));
-        assertEquals(1, events(restarted, "ROOKIE_JOINED").size());
         assertEquals(committedSeq, store().eventsAfter(sessionId, committedSeq - 1).getFirst().seq());
     }
 
@@ -427,8 +719,8 @@ class EngineTest extends EngineTestSupport {
         });
         assertEquals(List.of("25.00", "35.00", "50.00"), limits);
         assertEquals(List.of("ROUND_LOSS", "ROUND_APPROVED", "ROUND_APPROVED"), codes);
-        assertEquals("1800.00", json(e.snapshot()).at("/account/initialBalance").asText());
-        assertEquals(json(e.snapshot()).get("agents").size(), json(e.snapshot()).at("/account/allocations").size());
+        assertEquals("2400.00", json(e.snapshot()).at("/account/initialBalance").asText());
+        assertEquals(json(e.snapshot()).get("budgets").size(), json(e.snapshot()).at("/account/allocations").size());
     }
 
     @Test
@@ -451,8 +743,8 @@ class EngineTest extends EngineTestSupport {
         assertEquals("AGENT_IN_REVIEW", e.placeOrder("agt_forex", "BUY", new BigDecimal("0.01")).rejection.code());
         e.step(1000);
         assertTrue(events(e, "AGENT_PROMOTED").stream().noneMatch(x -> x.get("agentId").asText().equals("agt_forex")));
-        assertEquals("RULE_VIOLATION",
-                json(e.agentDetail("agt_forex")).at("/budgetHistory/0/reasonCode").asText());
+        assertTrue(json(e.agentDetail("agt_forex")).at("/stateHistory").findValuesAsText("reasonCode")
+                .contains("RULE_VIOLATION"));
     }
 
     @Test
@@ -460,14 +752,16 @@ class EngineTest extends EngineTestSupport {
         Engine e = engine();
         e.step(80);
         assertEquals("SIM_DESK", json(e.agentDetail("agt_crypto")).at("/agent/floor").asText());
+        long rookiesBeforeDemotion = rookieCount(e);
         assertEquals("REJECTED", e.placeOrder("agt_crypto", "BUY", BigDecimal.ONE).status);
         e.step(16);
         JsonNode agent = json(e.agentDetail("agt_crypto")).get("agent");
         assertEquals("SIM_DESK", agent.get("floor").asText());
         assertEquals("REVIEW", agent.get("state").asText());
         assertTrue(agent.get("awaitingLabSeat").asBoolean());
-        assertEquals(1, events(e, "AGENT_DEMOTED").size());
-        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+        assertEquals(1, events(e, "AGENT_DEMOTED").stream()
+                .filter(x -> "agt_crypto".equals(x.get("agentId").asText())).count());
+        assertEquals(rookiesBeforeDemotion, rookieCount(e), "a demotion waiting for a seat does not hire a rookie");
         Engine restarted = engine();
         assertTrue(json(restarted.agentDetail("agt_crypto")).at("/agent/awaitingLabSeat").asBoolean());
     }
@@ -584,11 +878,17 @@ class EngineTest extends EngineTestSupport {
         Engine e = engine();
         e.step(96); // scripted: crypto violates upstairs and is demoted while the Lab is full
         assertTrue(json(e.agentDetail("agt_crypto")).at("/agent/awaitingLabSeat").asBoolean());
-        assertEquals(1, events(e, "ROOKIE_JOINED").size());
+        long rookiesBeforePromotion = rookieCount(e);
+        int agentsBeforePromotion = json(e.snapshot()).get("agents").size();
 
         Model.World w = store().latest().orElseThrow();
         // a second agent waits too, having arrived later
         Model.Agent second = w.agent("agt_forex");
+        String oldForexDesk = second.deskId;
+        Model.Agent displaced = w.agents.stream().filter(o -> o.deskId.equals("desk_sim_desk_2") && o != second)
+                .findFirst().orElseThrow();
+        displaced.floor = "LAB";
+        displaced.deskId = oldForexDesk;
         second.floor = "SIM_DESK";
         second.deskId = "desk_sim_desk_2";
         second.state = "REVIEW";
@@ -596,12 +896,12 @@ class EngineTest extends EngineTestSupport {
         w.records.get("agt_forex").waitingSince = w.records.get("agt_crypto").waitingSince + 1;
         w.records.get("agt_forex").demotionId = "dem_second";
         // give the index agent everything the criteria ask for
-        Model.Agent index = w.agent("agt_index");
+        Model.Agent index = w.agent("agt_crypto_2");
         index.state = "NORMAL";
-        w.records.get("agt_index").closedTrades = 3;
-        w.records.get("agt_index").violations = 0;
-        w.budgets.get("agt_index").approvedStreak = 2;
-        w.portfolios.get("agt_index").realizedPnl = new BigDecimal("5.00");
+        w.records.get("agt_crypto_2").closedTrades = 3;
+        w.records.get("agt_crypto_2").violations = 0;
+        w.budgets.get("agt_crypto_2").approvedStreak = 2;
+        w.portfolios.get("agt_crypto_2").realizedPnl = new BigDecimal("5.00");
         Model.TestRun test = new Model.TestRun();
         test.testId = "tst_extra";
         test.strategyId = index.strategyId;
@@ -611,18 +911,21 @@ class EngineTest extends EngineTestSupport {
         store().save(w);
 
         Engine restarted = engine();
-        assertTrue(restarted.promote("agt_index", "extra-evaluation"));
+        assertTrue(restarted.promote("agt_crypto_2", "extra-evaluation"));
         JsonNode crypto = json(restarted.agentDetail("agt_crypto")).get("agent");
         assertEquals("LAB", crypto.get("floor").asText());
         assertEquals(seat, crypto.get("deskId").asText());
         assertFalse(crypto.get("awaitingLabSeat").asBoolean());
         assertTrue(json(restarted.agentDetail("agt_forex")).at("/agent/awaitingLabSeat").asBoolean(), "FIFO");
-        assertEquals(1, events(restarted, "ROOKIE_JOINED").size(), "no rookie for that vacancy");
+        assertEquals(rookiesBeforePromotion, rookieCount(restarted), "waiting agent fills the seat before any rookie");
+        assertEquals(32, json(restarted.snapshot()).get("agents").size());
+        assertRosterHasUniqueDesksAndSupportHasNoTradingState(restarted);
 
         Engine again = engine();
-        assertFalse(again.promote("agt_index", "extra-evaluation"));
+        assertFalse(again.promote("agt_crypto_2", "extra-evaluation"));
         assertEquals(seat, json(again.agentDetail("agt_crypto")).at("/agent/deskId").asText());
-        assertEquals(5, json(again.snapshot()).get("agents").size());
+        assertEquals(agentsBeforePromotion, json(again.snapshot()).get("agents").size());
+        assertRosterHasUniqueDesksAndSupportHasNoTradingState(again);
     }
 
     @Test

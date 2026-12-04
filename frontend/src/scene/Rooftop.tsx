@@ -171,7 +171,7 @@ export function Rooftop({
         <mesh castShadow><boxGeometry args={[2.2, 1.32, 0.1]} /><meshStandardMaterial color="#14181d" metalness={0.4} roughness={0.3} /></mesh>
         <mesh position={[0, 0, 0.07]}><planeGeometry args={[2, 1.125]} /><meshStandardMaterial color="#0e2733" emissive="#1b7594" emissiveIntensity={0.4} /></mesh>
         {embedUrl && (
-          <Html transform center distanceFactor={8} position={[0, 0, 0.085]} zIndexRange={[20, 0]}>
+          <Html transform center distanceFactor={8} occlude position={[0, 0, 0.085]} zIndexRange={[20, 0]}>
             <div className="physical-tv-embed" aria-label={`TV video embed, ${TV_SOURCE_LABEL[tvSource!]}`}>
               <iframe
                 title={`Physical lounge TV · ${TV_SOURCE_LABEL[tvSource!]}`}

@@ -139,6 +139,12 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 .quote-detail p { margin: 5px 0; font-size: 16px; font-weight: 650; }
 .quote-detail small { color: #bfc4ce; line-height: 1.45; }
 .price-chart { display: block; width: 100%; height: 100px; overflow: visible; border-left: 1px solid rgba(255,255,255,.14); border-bottom: 1px solid rgba(255,255,255,.14); }
+.market-chart { margin: 0.4rem 0; }
+.market-chart figcaption { color: #c9c9d2; font-size: 0.72rem; line-height: 1.45; }
+.tradingview-reference { margin: 0.8rem 0; padding: 0.6rem; border: 1px solid rgba(99, 139, 200, .35); border-radius: 0.5rem; }
+.tradingview-reference > p, .tradingview-reference > small, .tradingview-reference > a { font-size: 0.72rem; line-height: 1.5; }
+.tradingview-chart-widget { width: 100%; height: 340px; min-height: 280px; overflow: hidden; }
+.tradingview-chart-widget iframe { display: block; width: 100%; height: 100%; border: 0; }
 .panel-link-button {
   font: inherit;
   font-size: 11px;
@@ -150,6 +156,29 @@ button:focus-visible, select:focus-visible, a:focus-visible {
   cursor: pointer;
   margin-top: 4px;
 }
+.director-panel { width: min(920px, 94vw); max-height: 84vh; }
+.director-intro { color: #c6d0d8; margin: 0.35rem 0 0.75rem; font-size: 0.82rem; }
+.director-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.director-summary > div, .director-agent-card { padding: 9px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; background: rgba(255,255,255,.035); }
+.director-summary small, .director-summary b { display: block; }
+.director-summary small, .director-agent-card small { color: #aab7c1; font-size: 0.72rem; }
+.director-summary b { margin-top: 3px; font-size: 0.94rem; }
+.director-assistant { padding: 10px; border: 1px solid rgba(208,169,81,.35); border-radius: 8px; background: rgba(208,169,81,.055); }
+.director-assistant h2, .director-panel section h2 { margin: 0 0 7px; font-size: 0.92rem; }
+.director-assistant p, .director-assistant > small { display: block; margin: 7px 0 0; color: #c6d0d8; font-size: 0.75rem; line-height: 1.45; }
+.director-agent-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 8px; max-height: 42vh; overflow: auto; padding-right: 3px; }
+.director-agent-card header { display: flex; justify-content: space-between; gap: 8px; }
+.director-agent-card header div > * { display: block; }
+.director-positive { color: #72dca9; }
+.director-negative { color: #ff9696; }
+.director-agent-data { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; margin: 8px 0; color: #c5ced4; font-size: 0.7rem; }
+.director-agent-data span { overflow-wrap: anywhere; }
+.director-agent-card button { padding: 4px 7px; font-size: 0.72rem; }
+.agent-research-action { margin: 7px 0; padding: 7px; border: 1px solid rgba(126,224,174,.22); border-radius: 6px; background: rgba(16,35,35,.42); }
+.agent-research-action > small { display: block; margin-top: 4px; color: #c6d0d8; font-size: 0.7rem; }
+.agent-research-result h3 { margin: 6px 0; font-size: 0.82rem; }
+.agent-research-result p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.78rem; }
+.agent-research-result ul { margin: 5px 0 0; padding-left: 18px; font-size: 0.72rem; }
 .agent-list-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .call-text, .call-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-lines { padding-left: 24px; }
@@ -289,11 +318,22 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 .research-note-form button { justify-self: start; }
 .news-feed-health { margin: 0.6rem 0; color: #c7d7d2; font-size: 0.78rem; }
 .physical-tv-embed {
-  width: 200px;
-  height: 112.5px;
+  /* Html transform at distanceFactor=8 maps 50 CSS px to one world unit.
+     The TV face is 2 × 1.125 world units, so 100 × 56.25 CSS px fits it exactly. */
+  width: 100px;
+  height: 56.25px;
   overflow: hidden;
   background: #071018;
   box-sizing: border-box;
   pointer-events: auto;
 }
 .physical-tv-embed iframe { display: block; width: 100%; height: 100%; border: 0; background: #071018; }
+.report-panel { max-height: min(86vh, 900px); overflow: auto; }
+.report-panel ul { padding-left: 1.25rem; }
+.report-panel li { margin: .35rem 0; }
+@media print {
+  body * { visibility: hidden !important; }
+  .report-panel, .report-panel * { visibility: visible !important; }
+  .report-panel { position: absolute; inset: 0; width: 100%; max-height: none; overflow: visible; background: #fff !important; color: #111 !important; box-shadow: none !important; border: 0 !important; }
+  .report-panel button { display: none !important; }
+}

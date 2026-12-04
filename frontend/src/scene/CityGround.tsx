@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { DogHouse } from "./DogHouse";
 
 // Ground-level street scene around the tower base (Boss's art direction): street with parked
 // cars, sidewalk, trees/bushes, a small pool/garden, warm street lights.
@@ -118,6 +119,7 @@ export function CityGround({ y = 0 }: { y?: number }) {
         <planeGeometry args={[3.2, 1.6]} />
         <meshStandardMaterial color="#1c3a44" emissive="#1c3a44" emissiveIntensity={0.3} roughness={0.2} />
       </mesh>
+      <DogHouse y={0} />
 
       {CARS.map((c) => (
         <Car key={c.x} x={c.x} color={c.color} />

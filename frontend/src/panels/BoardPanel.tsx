@@ -18,7 +18,7 @@ const STATUS_LABEL: Record<Hypothesis["status"], string> = {
 // (obsidian: protocol, "open" host) before navigating, in case a future backend bug or a
 // compromised dependency ever returned something else.
 // obsidian: is a custom protocol: a browser that has no local handler for it (QA found this is the
-// case in the OpenBot browser, even with Obsidian installed and the OS handler registered) doesn't
+// case in an external browser, even with Obsidian installed and the OS handler registered) doesn't
 // fire any error or event — `window.location.assign` just does nothing visible. There's no reliable
 // way to detect that failure, so the note's path/markdown is always shown right after the fetch,
 // not only when something throws, so there's always a way to inspect the exact note.

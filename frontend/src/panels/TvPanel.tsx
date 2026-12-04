@@ -68,6 +68,7 @@ export function TvPanel({
 
   const sources = getTvSources();
   const activeUrl = source ? sources[source] : null;
+  const feedSources = newsFeed?.sources ?? [];
 
   return (
     <Panel label="TV" busy={!fetchedItems && items.length === 0 && !error} onClose={onClose}>
@@ -75,7 +76,7 @@ export function TvPanel({
       <div className="panel-tv-source">Headlines come from backend REST + WebSocket. Backend fetch time is used when available; otherwise publication/update age is shown.</div>
       <div className="news-feed-health" role="status" aria-label="backend news feed status">
         Feed: {newsFeed?.status ?? "status unavailable"}
-        {newsFeed && <> · checked {new Date(newsFeed.checkedAt).toLocaleString()} · polls every {newsFeed.pollIntervalSeconds}s · {newsFeed.sources.map((item) => `${item.source}: ${item.status}`).join("; ")}</>}
+        {newsFeed && <> · checked {newsFeed.checkedAt ? new Date(newsFeed.checkedAt).toLocaleString() : "time unavailable"} · {newsFeed.pollIntervalSeconds ? `polls every ${newsFeed.pollIntervalSeconds}s` : "poll interval unavailable"} · {feedSources.length ? feedSources.map((item) => `${item.source}: ${item.status}`).join("; ") : "source details unavailable"}</>}
       </div>
       <div className="panel-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "headlines"} onClick={() => setTab("headlines")}>

@@ -56,7 +56,10 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
         }
         if ("POST".equals(request.getMethod())) {
             String type = request.getContentType();
-            if (type == null || !type.split(";")[0].trim().equalsIgnoreCase("application/json")) {
+            boolean bodylessResearch = request.getRequestURI().matches("/api/v1/agents/[^/]+/research");
+            if (type == null && bodylessResearch) {
+                // Research carries identity only in the path and is explicitly bodyless.
+            } else if (type == null || !type.split(";")[0].trim().equalsIgnoreCase("application/json")) {
                 Problem.write(response, 415, "CONTENT_TYPE", "Use Content-Type application/json.");
                 return;
             }

@@ -3,11 +3,12 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, PointerLockControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import type { MutableRefObject } from "react";
 import { useOfficeStore } from "../store/officeStore";
 import { agentTargetPosition, groupDesksByFloor, FLOOR_HEIGHT, ELEVATOR_LOCAL } from "../scene/layout";
 import { useKeyboard } from "./useKeyboard";
 
-export type CameraMode = "orbit" | "firstPerson" | "follow";
+export type CameraMode = "orbit" | "firstPerson" | "follow" | "director";
 
 const WALK_SPEED = 4; // units/second
 const EYE_HEIGHT = 1.6;
@@ -29,11 +30,13 @@ export function CameraRig({
   mode,
   floorIndex,
   followAgentId,
+  directorPositionRef,
   onExitFirstPerson,
 }: {
   mode: CameraMode;
   floorIndex: number;
   followAgentId: string | null;
+  directorPositionRef?: MutableRefObject<THREE.Group | null>;
   onExitFirstPerson?: () => void;
 }) {
   const { camera } = useThree();
@@ -98,6 +101,13 @@ export function CameraRig({
       const target = new THREE.Vector3(tx + 3.2, ty + 2.5, tz + 3.5);
       camera.position.lerp(target, Math.min(1, 3 * delta));
       camera.lookAt(tx, ty + 0.8, tz);
+    } else if (mode === "director") {
+      const actor = directorPositionRef?.current;
+      if (!actor) return;
+      const { x, y, z } = actor.position;
+      const target = new THREE.Vector3(x + 2.2, y + 2.0, z + 4.0);
+      camera.position.lerp(target, Math.min(1, 4 * delta));
+      camera.lookAt(x, y + 1.0, z);
     }
   });
 

@@ -12,6 +12,8 @@ import io.github.blackxzin.tradingfloors.engine.LiveSettings;
 import io.github.blackxzin.tradingfloors.engine.Model;
 import io.github.blackxzin.tradingfloors.engine.Store;
 import io.github.blackxzin.tradingfloors.engine.VaultService;
+import io.github.blackxzin.tradingfloors.integration.ai.LlmAdapter;
+import io.github.blackxzin.tradingfloors.integration.ai.LlmAdapterFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -24,6 +26,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -66,23 +69,52 @@ public class App {
         return new SimulatorBroker(spread, slippage, fee);
     }
 
-    /** Replay limits use {@code trading.rules.*}; LIVE applies its fixed per-agent allocation from {@code trading.live.*}. */
+    /** Shared rule defaults stay LIVE-safe; REPLAY tournament risk is loaded from {@code trading.replay.*}. */
     @Bean
     @ConfigurationProperties("trading.rules")
     Model.Rules rules() {
         return new Model.Rules();
     }
 
+    /** Environment opt-in: without TRADING_LLM_API_KEY the deterministic local mode is the only mode. */
+    @Bean(destroyMethod = "close")
+    LlmAdapter llmAdapter(ObjectMapper mapper) {
+        return LlmAdapterFactory.fromEnvironment(mapper);
+    }
+
     @Bean
     Engine engine(Model.Rules rules, Store store, ObjectMapper mapper, BrokerAdapter broker, Clock clock,
             Environment env, @Value("${trading.fixtures-dir}") String fixtures,
-            @Value("${trading.vault-dir}") String vault) {
+            @Value("${trading.vault-dir}") String vault, LlmAdapter llm,
+            @Value("${trading.research.obsidian-vault-dir:${user.home}/cerebelo/codex-cli}") String obsidianVault) {
         String mode = env.getProperty("trading.mode", "replay");
         if (!mode.equals("replay") && !mode.equals("live")) {
             throw new IllegalStateException("trading.mode must be replay or live");
         }
+        LiveSettings liveSettings = null;
+        if (mode.equals("replay")) {
+            configureReplayRisk(rules, env);
+        } else {
+            liveSettings = liveSettings(env);
+        }
         return new Engine(store, Fixtures.load(Path.of(fixtures), mapper), new VaultService(Path.of(vault)), broker, clock,
-                rules, mode.equals("live") ? liveSettings(env) : null);
+                rules, liveSettings, llm, Path.of(obsidianVault));
+    }
+
+    static void configureReplayRisk(Model.Rules rules, Environment env) {
+        BigDecimal agentBudget = env.getRequiredProperty("trading.replay.agent-budget", BigDecimal.class);
+        BigDecimal maxAgentLoss = env.getRequiredProperty("trading.replay.max-agent-loss", BigDecimal.class);
+        BigDecimal globalLimit = env.getRequiredProperty("trading.replay.global-limit", BigDecimal.class);
+        BigDecimal promotionBonus = env.getRequiredProperty("trading.replay.promotion-bonus", BigDecimal.class);
+        if (agentBudget.signum() <= 0 || maxAgentLoss.signum() <= 0 || maxAgentLoss.compareTo(agentBudget) > 0
+                || globalLimit.signum() <= 0 || promotionBonus.signum() < 0) {
+            throw new IllegalStateException("Invalid REPLAY tournament risk limits");
+        }
+        rules.initialLimit = agentBudget;
+        rules.maxLossPct = maxAgentLoss.divide(agentBudget, 8, RoundingMode.HALF_UP);
+        rules.globalLimit = globalLimit;
+        rules.ladder = List.of(agentBudget);
+        rules.promotionBonus = promotionBonus;
     }
 
     private static LiveSettings liveSettings(Environment env) {

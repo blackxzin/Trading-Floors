@@ -5,11 +5,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 export function Panel({
   label,
   busy,
+  className,
   onClose,
   children,
 }: {
   label: string;
   busy?: boolean;
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -48,7 +50,7 @@ export function Panel({
   }, [onClose]);
 
   return (
-    <div className="panel glass" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} aria-busy={busy}>
+    <div className={`panel glass${className ? ` ${className}` : ""}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} aria-busy={busy}>
       <button type="button" className="panel-close" aria-label="close" onClick={onClose}>
         ✕
       </button>

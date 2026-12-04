@@ -24,6 +24,9 @@ export function CameraDock({
         <button type="button" aria-pressed={mode === "firstPerson"} onClick={() => setMode("firstPerson")}>
           first-person
         </button>
+        <button type="button" aria-pressed={mode === "director"} onClick={() => { setFollowAgentId(null); setMode("director"); }}>
+          Director
+        </button>
         <label>
           follow
           <select aria-label="follow agent"

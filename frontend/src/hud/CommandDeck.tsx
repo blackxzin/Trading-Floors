@@ -23,6 +23,7 @@ export function CommandDeck() {
   const globalPause = useOfficeStore((s) => s.globalPause);
   const haltReason = useOfficeStore((s) => s.haltReason);
   const mode = useOfficeStore((s) => s.mode);
+  const tournament = useOfficeStore((s) => s.tournament);
 
   useEffect(() => {
     let mounted = true;
@@ -59,12 +60,12 @@ export function CommandDeck() {
         </section>
         <section className="command-role">
           <span className={`role-mark ${gate === "orders blocked" ? "role-blocked" : "role-gate"}`}>C</span>
-          <div><b>Claude <em>risk gate</em></b><small>{haltReason || gate}</small></div>
+          <div><b>Risk gate</b><small>{haltReason || gate}</small></div>
           <i className={`status-dot ${gate === "orders blocked" ? "dot-blocked" : "dot-ok"}`} aria-label={gate} />
         </section>
         <section className="command-role">
           <span className="role-mark role-operator">A</span>
-          <div><b>Arthur <em>demo operator</em></b><small>{demoBroker ? `${demoBroker.broker.replaceAll("_", " ")} · ${demoBroker.connected ? "bridge up" : "bridge down"} · ${demoBroker.accountMode.toLowerCase()}` : "no broker reported"}</small></div>
+          <div><b>Arthur <em>demo operator</em></b><small>{mode !== "LIVE" ? "internal simulator · virtual only" : demoBroker ? `${demoBroker.broker.replaceAll("_", " ")} · ${demoBroker.connected ? "bridge up" : "bridge down"} · ${demoBroker.accountMode.toLowerCase()}` : "no broker reported"}</small></div>
         </section>
       </div>
 
@@ -93,7 +94,7 @@ export function CommandDeck() {
       </section>
 
       <section className="arena-summary" aria-label="laboratory standings">
-        <div className="arena-heading"><div><span className="command-kicker">SIMULATION LEAGUE</span><b>Open-source arena</b></div><span>{labAgents.length} / 10</span></div>
+        <div className="arena-heading"><div><span className="command-kicker">SIMULATION LEAGUE</span><b>Open-source arena</b></div><span>{tournament ? `${tournament.participantCount} / ${tournament.targetParticipants}` : `${labAgents.length} / 12`}</span></div>
         <p>Backend market feed · virtual capital · promotions stay backend-controlled</p>
         {labAgents.length ? (
           <ol>{labAgents.slice(0, 3).map((agent, index) => (

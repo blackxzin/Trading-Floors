@@ -193,12 +193,20 @@ class LiveEngineTest extends EngineTestSupport {
         Engine e = new Engine(store(), Fixtures.load(FIXTURES, mapper), new VaultService(vaultDir), broker, clock,
                 new Model.Rules(), limits);
 
+        e.liveCycle();
         JsonNode snapshot = json(e.snapshot());
         assertEquals(12, snapshot.get("agents").size());
+        for (String floor : Engine.FLOORS) {
+            long desksOnFloor = java.util.stream.StreamSupport.stream(snapshot.get("desks").spliterator(), false)
+                    .filter(d -> floor.equals(d.get("floor").asText())).count();
+            assertEquals(4, desksOnFloor, floor + " LIVE desks remain at four per floor");
+        }
         for (JsonNode budget : snapshot.get("budgets")) {
             assertEquals("200.00", budget.get("limit").asText());
             assertEquals("90.00", budget.get("maxLoss").asText());
         }
+        assertEquals("5000.00", snapshot.at("/account/equity").asText(),
+                "LIVE equity comes from the broker; the $1,800 replay account stays separate");
         assertEquals("300.00", snapshot.at("/rules/globalLimit").asText());
         assertEquals(0, new BigDecimal("60.00").compareTo(limits.maxDailyLoss()));
         assertEquals(0, broker.sent.size());

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { PcPanel, lastDecisionText, normalizeFill, totalFees } from "../../src/panels/PcPanel";
 import { api } from "../../src/api/client";
 import type { AgentDetail } from "../../src/api/types";
+import { useOfficeStore } from "../../src/store/officeStore";
 
 vi.mock("../../src/api/client", () => ({
   api: { agent: vi.fn(), agentChart: vi.fn() },
@@ -15,6 +16,7 @@ function detail(overrides: Partial<AgentDetail> = {}): AgentDetail {
     agent: {
       agentId: "agt_crypto",
       name: "Bia",
+      role: "TRADER",
       personality: "curiosa",
       specialty: "CRYPTO",
       floor: "LAB",
@@ -103,6 +105,28 @@ describe("PcPanel", () => {
     expect(await screen.findByText(/max loss –/)).toBeInTheDocument();
   });
 
+  it("renders support PC without trading budget, quote, chart, orders, or P&L assumptions", async () => {
+    const support = { ...detail().agent, agentId: "agt_support_crypto_1", name: "Sup0", role: "SUPPORT" as const, symbol: undefined };
+    vi.mocked(api.agent).mockResolvedValue(detail({
+      agent: support,
+      portfolio: null,
+      budget: null,
+      criteria: [],
+      orders: [],
+    }));
+    vi.mocked(api.agentChart).mockClear();
+
+    render(<PcPanel agentId={support.agentId} onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Support · no execution · CRYPTO · no trading budget, positions, or orders/)).toBeInTheDocument();
+    expect(screen.queryByText(/session P&L/)).not.toBeInTheDocument();
+    expect(screen.queryByText("budget")).not.toBeInTheDocument();
+    expect(screen.queryByText("orders")).not.toBeInTheDocument();
+    expect(screen.queryByText("chart")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "agent research for Sup0" })).toBeInTheDocument();
+    expect(api.agentChart).not.toHaveBeenCalled();
+  });
+
   it("opens an agent's vault note from the PC panel", async () => {
     const onOpenNote = vi.fn();
     vi.mocked(api.agent).mockResolvedValue(detail());
@@ -141,6 +165,30 @@ describe("PcPanel", () => {
     await waitFor(() => expect(screen.getByText(/Last closed bar · BTCUSD 42000\.00/)).toBeInTheDocument());
     expect(screen.getByText(/fee 0\.42/)).toBeInTheDocument();
     expect(screen.getByText(/total fees: 0\.42/)).toBeInTheDocument();
+  });
+
+  it("labels backend fixture bars as REPLAY with source/time, never LIVE", async () => {
+    useOfficeStore.setState({ mode: "REPLAY", marketPrices: {} });
+    const replayQuote = {
+      symbol: "BTCUSD", displaySymbol: "BTCUSD", market: "CRYPTO", bid: null, ask: null,
+      price: "42000.00", change: "68.50", time: "2026-01-05T13:00:00Z", source: "fixtures/v1",
+      feed: "REPLAY" as const, freshness: "KNOWN", ageSeconds: null,
+    };
+    vi.mocked(api.agent).mockResolvedValue(detail({ agent: { ...detail().agent, symbol: "BTCUSD" } }));
+    vi.mocked(api.agentChart).mockResolvedValue({
+      marketPrice: replayQuote,
+      bars: [
+        { symbol: "BTCUSD", time: "2026-01-05T12:55:00Z", open: "41900", high: "42000", low: "41800", close: "41950", feed: "REPLAY" },
+        { symbol: "BTCUSD", time: "2026-01-05T13:00:00Z", open: "41950", high: "42100", low: "41900", close: "42000", feed: "REPLAY" },
+      ],
+      fills: [],
+    });
+
+    render(<PcPanel agentId="agt_crypto" onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Backend chart · REPLAY · source fixtures\/v1/)).toBeInTheDocument();
+    expect(screen.getByText(/current quote shown above/)).toBeInTheDocument();
+    expect(screen.queryByText(/Backend chart · LIVE/)).not.toBeInTheDocument();
   });
 
   it("shows an alert on a load error", async () => {

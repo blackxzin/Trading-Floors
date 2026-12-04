@@ -2,7 +2,9 @@
 // No channel is hardcoded; an operator can configure an allowlisted embed URL. The backend news
 // feed remains separate and labels its own source/freshness.
 const ALLOWED_HOSTS = new Set(["www.youtube-nocookie.com", "youtube-nocookie.com", "www.youtube.com", "youtube.com"]);
-const DEFAULT_NEWS_STREAM = "https://www.youtube-nocookie.com/embed/live_stream?channel=UCIALMKvObZNtJ6AmdCLP7Lg";
+// FRANCE 24's official 24/7 stream. Use a concrete live-stream video rather than
+// /embed/live_stream?channel=..., which can resolve to an empty player when no active stream is indexed.
+const DEFAULT_NEWS_STREAM = "https://www.youtube-nocookie.com/embed/HvZt-nh9sGg";
 
 export type TvSourceId = "news" | "lofi";
 

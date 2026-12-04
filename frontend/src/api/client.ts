@@ -1,4 +1,4 @@
-import type { AgentChart, AgentDetail, Call, Hypothesis, Mt5MonitorSnapshot, News, Snapshot } from "./types";
+import type { AgentChart, AgentDetail, AgentResearch, Call, Hypothesis, Mt5MonitorSnapshot, News, Snapshot } from "./types";
 import { API_BASE as BASE } from "./config";
 
 export class ApiError extends Error {
@@ -54,6 +54,26 @@ async function post(path: string, body: unknown = {}, timeoutMs = DEFAULT_TIMEOU
   }
 }
 
+async function postResult<T>(path: string, idempotencyKey: string = crypto.randomUUID(), timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      // Research is bodyless; contract explicitly omits Content-Type for this route.
+      headers: { "Idempotency-Key": idempotencyKey },
+      signal: controller.signal,
+    });
+    if (!res.ok) throw await toApiError(res);
+    return (await res.json()) as T;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw new TimeoutError(path);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function toApiError(res: Response): Promise<ApiError> {
   try {
     const problem = await res.json();
@@ -69,6 +89,8 @@ export const api = {
   agent: (id: string) => get<AgentDetail>(`/agents/${encodeURIComponent(id)}`),
   agentChart: (id: string, symbol: string) =>
     get<AgentChart>(`/agents/${encodeURIComponent(id)}/chart?symbol=${encodeURIComponent(symbol)}`),
+  research: (id: string, idempotencyKey?: string) =>
+    postResult<AgentResearch>(`/agents/${encodeURIComponent(id)}/research`, idempotencyKey),
   news: (before?: string, limit = 50) =>
     get<{ items: News[]; nextBefore?: string }>(`/news?${before ? `before=${encodeURIComponent(before)}&` : ""}limit=${limit}`),
   hypotheses: (market?: string) => get<{ items: Hypothesis[] }>(`/hypotheses${market ? `?market=${encodeURIComponent(market)}` : ""}`),
